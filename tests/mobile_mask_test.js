@@ -85,11 +85,13 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
   /* ── 圓形：從中心往外拉、拖圈內移動、拖邊點改大小 ── */
   await tap('#maskPanel [data-add="radial"]');
+  box = await page.evaluate(() => { const r = cv.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });   /* 面板高度變了，照片位置跟著變 */
   await drag(line(P(.4, .65), P(.6, .72), 8));
   const r1 = await page.evaluate(() => { const m = curMask(); return [m.cx, m.cy, m.rx, m.ry]; });
   ok(Math.abs(r1[0] - .4) < .02 && Math.abs(r1[2] - .2) < .03 && Math.abs(r1[3] - .07) < .03, `拉出圓圈 中心(${r1[0].toFixed(2)},${r1[1].toFixed(2)}) 半徑 ${r1[2].toFixed(2)}/${r1[3].toFixed(2)}`);
   await tap('#mkSeg button[data-s="area"]');
-  await drag(line(P(.42, .66), P(.47, .66), 5));
+  box = await page.evaluate(() => { const r = cv.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  await drag(line(P(r1[0] + .02, r1[1]), P(r1[0] + .07, r1[1]), 5));
   const r2 = await page.evaluate(() => curMask().cx);
   ok(Math.abs(r2 - (r1[0] + .05)) < .02, `拖圈內移動 cx ${r1[0].toFixed(2)} → ${r2.toFixed(2)}`);
   const ry = await page.evaluate(() => { const m = curMask(), r = maskOv.getBoundingClientRect(); return [r.left + m.cx * r.width, r.top + (m.cy + m.ry) * r.height]; });
@@ -122,10 +124,13 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await tap('#mkList .mk-row');
   const wEdit = await page.evaluate(() => [cv.width, previewOriginalCanvas.width, maskSeg]);
   ok(wFrame > wEdit[0] && wEdit[0] === wEdit[1] && wEdit[2] === 'adj', `有白框時編輯不畫框（${wFrame} → ${wEdit[0]}），點清單直接到「調整」`);
-  /* 再點一次「局部」收起面板 → 結束編輯、邊框回來 */
+  /* v6.7 起工具區常駐：再點「局部」不收面板、繼續編輯；切到別的分頁才結束、邊框回來 */
   await tap('#mobileTabbar button[data-tab="mask"]');
+  const still = await page.evaluate(() => [currentMobileTab, maskEditing()]);
+  ok(still[0] === 'mask' && still[1], '再點「局部」：面板不收、繼續編輯');
+  await tap('#mobileTabbar button[data-tab="frame"]');
   const closed = await page.evaluate(() => [currentMobileTab, maskEditing(), cv.width]);
-  ok(closed[0] === null && !closed[1] && closed[2] === wFrame, '收起面板 → 結束編輯、邊框回來');
+  ok(closed[0] === 'frame' && !closed[1] && closed[2] === wFrame, '切到別的分頁 → 結束編輯、邊框回來');
   await page.evaluate(() => { cur().settings.deco.frame = 'none'; render(); });
 
   /* ── 換照片：遮罩跟著照片 ── */

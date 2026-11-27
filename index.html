@@ -255,7 +255,6 @@
       border-radius:0;border:none;border-top:1.5px dashed var(--line);
       background-image:none;
     }
-    body.sheet-open .filmstrip{display:none}
     .thumb{width:42px;height:32px;margin:0 3px;border-radius:8px}
     .thumb-add{width:42px;height:32px;margin:0 3px;font-size:18px}
     .thumb .tag{display:none}
@@ -457,13 +456,46 @@
     background:transparent;color:var(--ink-dim);cursor:pointer}
   .mk-seg button.on{border-style:solid;border-color:var(--ink);color:var(--ink);background:var(--panel-2)}
   .mk-foot{display:flex;gap:8px;justify-content:space-between}
+  /* ══ v6.7 iPhone 式轉盤 ══ */
+  .dialized > .g-row, .dial-src, .dialized-adjust > .m-chips, .dialized-adjust > .m-slider-row{display:none!important}
+  .dial{display:flex;flex-direction:column;gap:2px;-webkit-user-select:none;user-select:none}
+  .dial-chips{display:flex;gap:2px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .dial-chips::-webkit-scrollbar{display:none}
+  .dial.single .dial-chips{display:none}
+  .dial-chip{flex:1 0 58px;max-width:76px;background:none;border:none;padding:2px 0;display:flex;flex-direction:column;align-items:center;gap:3px;
+    font-family:inherit;color:var(--ink-dim);cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .dial-ring{position:relative;width:44px;height:44px;display:block}
+  .dial-ring svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  .dial-ring .bg{fill:var(--panel-2);stroke:var(--line);stroke-width:1.5}
+  .dial-ring .arc{fill:none;stroke:var(--fuji-green);stroke-width:3;stroke-linecap:round;transition:stroke-dasharray .08s}
+  .dial-ring b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    font-family:var(--mono);font-size:11px;font-weight:500;color:var(--ink-dim);letter-spacing:-.02em}
+  .dial-chip small{font-size:11px;white-space:nowrap;max-width:74px;overflow:hidden;text-overflow:ellipsis}
+  .dial-chip.mod b{color:var(--ink)}
+  .dial-chip.on .bg{fill:var(--panel);stroke:var(--ink);stroke-width:2}
+  .dial-chip.on small{color:var(--ink);font-weight:600}
+  .dial-label{display:flex;justify-content:center;gap:8px;font-size:12px;color:var(--ink-dim);min-height:17px;margin-top:2px}
+  .dial-label b{font-family:var(--mono);font-weight:500;color:var(--fuji-green)}
+  .dial-ruler{position:relative;height:40px;touch-action:none;cursor:ew-resize}
+  .dial-ruler canvas{width:100%;height:100%;display:block;
+    -webkit-mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent)}
+  .dial-needle{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--fuji-green);border-radius:1px;pointer-events:none}
+  .dial-needle::before{content:'';position:absolute;top:-1px;left:-3px;border:4px solid transparent;border-top-color:var(--fuji-green)}
+  /* ══ v6.7 版面：工具區常駐，縮圖列在照片和工具區中間 ══ */
+  @media all{
+    .stage{bottom:calc(60px + env(safe-area-inset-bottom,0px) + var(--sheet-h,0px) + var(--strip-h,0px))}
+    canvas#cv{max-height:calc(100vh - 124px - env(safe-area-inset-bottom,0px) - var(--sheet-h,0px) - var(--strip-h,0px))}
+    body.sheet-open .filmstrip{bottom:calc(60px + env(safe-area-inset-bottom,0px) + var(--sheet-h,0px));
+      background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;border-top:none;text-align:center}
+    #stripTools{display:none!important}
+  }
 </style>
 </head>
 <body>
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v6.6</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v6.7</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY</div>
 </header>
 
@@ -742,7 +774,7 @@
 
 <script>
 /* ════════════════════════════════════════
-   FILM LAB v6.6 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
+   FILM LAB v6.7 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
    新增：日期戳章(7段顯示) / 漏光(種子隨機) /
    底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
 ════════════════════════════════════════ */
@@ -1202,7 +1234,7 @@ function removePhoto(i){
 function selectPhoto(i){
   currentIdx=i;
   refreshCurrentSource();
-  drop.style.display='none';wrap.style.display='block';dlOne.disabled=false;if($('shareOne'))$('shareOne').disabled=false;
+  drop.style.display='none';wrap.style.display='flex';dlOne.disabled=false;if($('shareOne'))$('shareOne').disabled=false;
   loadSettingsToPanel(photos[i].settings);
   rebuildStrip();render();updateTopBar();
 }
@@ -1486,15 +1518,17 @@ function initMobileTabs(){
     document.querySelectorAll('.tab-panel').forEach(p=>p.classList.toggle('active',p.dataset.tab===tab));
     bar.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
     panel.classList.add('on');
-    mask.classList.add('on');
+    if(!photos.length) mask.classList.add('on');   /* v6.7 有照片時工具區常駐，不用點外面收起 */
     document.body.classList.add('sheet-open');
     currentMobileTab=tab;
     panel.scrollTop=0;
     /* 量出面板實際高度，照片區自動縮小讓位（照片永遠看得到） */
     requestAnimationFrame(()=>{
       document.documentElement.style.setProperty('--sheet-h', panel.offsetHeight+'px');
+      if(window.__layoutStage) window.__layoutStage();
     });
   }
+  window.__showTab=showTab;
   function hidePanel(){
     panel.classList.remove('on');
     mask.classList.remove('on');
@@ -1507,8 +1541,8 @@ function initMobileTabs(){
   bar.querySelectorAll('button').forEach(btn=>{
     btn.onclick=()=>{
       const tab=btn.dataset.tab;
-      /* 手機：再按同一個 tab 關閉 */
-      if(currentMobileTab===tab){ hidePanel(); }
+      /* 手機：再按同一個 tab 關閉（v6.7 起有照片時工具區常駐，不關） */
+      if(currentMobileTab===tab){ if(!photos.length) hidePanel(); }
       else{ showTab(tab); }
     };
   });
@@ -2203,6 +2237,253 @@ selectPhoto=function(i){ if(maskSel>=0){ maskSel=-1; maskCreating=null; _mkDrag=
 const _removePhotoNoMask=removePhoto;
 removePhoto=function(i){ maskSel=-1; maskCreating=null; _mkDrag=null; document.body.classList.remove('mask-editing'); mkOv.style.display='none'; _removePhotoNoMask(i); syncMaskPanel(); };
 syncMaskPanel();
+
+/* ════════════════════════════════════════
+   v6.7 iPhone 式轉盤（取代滑桿）＋ 工具區常駐版面
+   轉盤只是「另一種操作外殼」：底下原本的 <input type=range> 都還在（藏起來），
+   轉盤改它的 value 再丟 input/change 事件 → 原本的調整程式完全不用改，資料也不會分岔。
+   上排：圓圈＝各參數（圈內數值、外圈弧線＝調了多少），點一下選、連點兩下歸零
+   下排：刻度尺，左右撥動改值；經過預設值（通常是 0）會卡一下；放手有慣性
+════════════════════════════════════════ */
+const DIALS=[];
+const _dialSel={};          /* 每組轉盤記住上次選哪個參數（遮罩工具每次重建也不會跳回第一個） */
+const _ringC=2*Math.PI*21;
+function _cssVar(n,fb){ const v=getComputedStyle(document.documentElement).getPropertyValue(n).trim(); return v||fb; }
+function _rng(inp){ return {min:+inp.min, max:+inp.max, step:+inp.step||1}; }
+function _roundStep(v,r){ v=Math.round((v-r.min)/r.step)*r.step+r.min; return +Math.min(r.max,Math.max(r.min,v)).toFixed(4); }
+
+function makeDial(items,opts){
+  opts=opts||{};
+  const el=document.createElement('div'); el.className='dial'+(items.length<2?' single':'');
+  const chips=document.createElement('div'); chips.className='dial-chips';
+  const lab=document.createElement('div'); lab.className='dial-label';
+  const ruler=document.createElement('div'); ruler.className='dial-ruler';
+  const cvs=document.createElement('canvas'); ruler.appendChild(cvs);
+  const needle=document.createElement('i'); needle.className='dial-needle'; ruler.appendChild(needle);
+  el.append(chips,lab,ruler);
+  const D={el,items,sel:Math.min(items.length-1,_dialSel[opts.key]||0),drag:null,refresh,draw};
+
+  const chipEls=items.map((it,i)=>{
+    const b=document.createElement('button'); b.type='button'; b.className='dial-chip';
+    b.innerHTML='<span class="dial-ring"><svg viewBox="0 0 48 48"><circle class="bg" cx="24" cy="24" r="21"/><circle class="arc" cx="24" cy="24" r="21" transform="rotate(-90 24 24)"/></svg><b></b></span><small></small>';
+    b.querySelector('small').textContent=it.name;
+    let last=0;
+    b.addEventListener('click',()=>{
+      const t=Date.now();
+      if(D.sel===i && t-last<380){ reset(it); last=0; return; }   /* 連點兩下＝歸零 */
+      last=t; select(i);
+    });
+    chips.appendChild(b); return b;
+  });
+  function select(i){
+    stopMomentum(); D.sel=i; if(opts.key) _dialSel[opts.key]=i; refresh();
+    const b=chipEls[i]; if(b && chips.scrollWidth>chips.clientWidth){
+      chips.scrollTo({left:b.offsetLeft-chips.clientWidth/2+b.offsetWidth/2,behavior:'smooth'});
+    }
+  }
+  function reset(it){
+    if(it.reset) it.reset();
+    else if(it.def!=null) setVal(it,it.def,true);
+    refreshDials();
+  }
+  function setVal(it,v,commit){
+    if(+it.input.value!==v){ it.input.value=v; it.input.dispatchEvent(new Event('input',{bubbles:true})); }
+    if(commit) it.input.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  /* 預設值卡一下：位置（p）在預設值附近 ±zone 都算預設值，超過才開始動 */
+  function detent(it,r){ return (it.def!=null && it.def>r.min && it.def<r.max) ? 9/pps(r)*r.step : 0; }
+  function pps(r){ const W=cvs.clientWidth||300, steps=(r.max-r.min)/r.step; return Math.min(14,Math.max(3,2.2*W/steps)); }
+  function posToVal(it,r,p){
+    const z=detent(it,r); if(!z) return p;
+    const d=p-it.def; return Math.abs(d)<=z ? it.def : it.def+d-Math.sign(d)*z;
+  }
+  function valToPos(it,r,v){
+    const z=detent(it,r); if(!z || v===it.def) return v;
+    return v+Math.sign(v-it.def)*z;
+  }
+
+  function ring(b,it){
+    const r=_rng(it.input), v=+it.input.value;
+    const arc=b.querySelector('.arc');
+    let L;
+    if(r.min<0 && r.max>0){
+      const f=v>=0? v/r.max : v/(-r.min); L=Math.abs(f)*_ringC;
+      arc.style.strokeDasharray=L+' '+_ringC; arc.style.strokeDashoffset=v<0? (L-_ringC) : 0;   /* 負值往逆時針 */
+    }else{
+      L=(v-r.min)/(r.max-r.min)*_ringC; arc.style.strokeDasharray=L+' '+_ringC; arc.style.strokeDashoffset=0;
+    }
+    arc.style.opacity=L<0.5?0:1;
+    const t=it.text?it.text():String(v);
+    b.querySelector('b').textContent=t.replace(/[%°]$/,'');
+    b.classList.toggle('mod', it.isMod?it.isMod():(it.def!=null&&v!==it.def));
+  }
+  function refresh(){
+    items.forEach((it,i)=>{ chipEls[i].classList.toggle('on',i===D.sel); ring(chipEls[i],it); });
+    const it=items[D.sel]; if(!it) return;
+    lab.innerHTML=''; const n=document.createElement('span'); n.textContent=it.name;
+    const v=document.createElement('b'); v.textContent=it.text?it.text():it.input.value; lab.append(n,v);
+    if(!D.drag && !D.mom) draw();
+  }
+  function draw(pos){
+    const it=items[D.sel]; if(!it) return;
+    const W=cvs.clientWidth, H=cvs.clientHeight; if(!W||!H) return;
+    const dpr=window.devicePixelRatio||1;
+    if(cvs.width!==Math.round(W*dpr)||cvs.height!==Math.round(H*dpr)){ cvs.width=Math.round(W*dpr); cvs.height=Math.round(H*dpr); }
+    const x=cvs.getContext('2d'); x.setTransform(dpr,0,0,dpr,0,0); x.clearRect(0,0,W,H);
+    const r=_rng(it.input), px=pps(r), z=detent(it,r);
+    const p=pos!=null?pos:valToPos(it,r,+it.input.value);
+    const every=Math.max(1,Math.ceil(5.5/px)), base=(r.min<0&&r.max>0)?0:r.min;
+    const ink=_cssVar('--ink-dim','#9a8a76'), acc=_cssVar('--fuji-green','#e0762f');
+    const steps=Math.round((r.max-r.min)/r.step);
+    for(let k=0;k<=steps;k++){
+      const val=+(r.min+k*r.step).toFixed(4);
+      const idx=Math.round((val-base)/r.step);
+      if(idx%every) continue;
+      const vp=valToPos(it,r,val);
+      const xx=W/2+(vp-p)/r.step*px; if(xx<-2||xx>W+2) continue;
+      const isDef=it.def!=null && Math.abs(val-it.def)<r.step/2;
+      const major=idx%(every*5)===0;
+      const h=isDef?H*0.7:major?H*0.46:H*0.26;
+      x.fillStyle=isDef?acc:ink; x.globalAlpha=isDef?1:major?0.85:0.5;
+      x.fillRect(xx-(isDef?1:0.6),(H-h)/2,isDef?2:1.2,h);
+      if(isDef && z){ x.globalAlpha=0.12; x.fillRect(xx-z/r.step*px,(H-h)/2,2*z/r.step*px,h); }   /* 卡住的範圍 */
+    }
+    x.globalAlpha=1;
+  }
+
+  /* ── 撥動 ── */
+  function nudge(dx){
+    const it=items[D.sel], r=_rng(it.input), px=pps(r), z=detent(it,r);
+    const lo=valToPos(it,r,r.min), hi=valToPos(it,r,r.max);
+    D.pos=Math.min(hi,Math.max(lo,D.pos-dx/px*r.step));
+    setVal(it,_roundStep(posToVal(it,r,D.pos),r),false);
+    refresh(); draw(D.pos);
+    return D.pos>lo && D.pos<hi;
+  }
+  function stopMomentum(){ if(D.mom){ cancelAnimationFrame(D.mom); D.mom=0; finish(); } }
+  function finish(){
+    const it=items[D.sel]; if(!it) return;
+    it.input.dispatchEvent(new Event('change',{bubbles:true}));
+    D.pos=null; refresh(); draw();
+  }
+  ruler.addEventListener('pointerdown',e=>{
+    const it=items[D.sel]; if(!it || D.drag) return;
+    e.preventDefault(); stopMomentum();
+    try{ ruler.setPointerCapture(e.pointerId); }catch(_){}
+    const r=_rng(it.input);
+    D.pos=valToPos(it,r,+it.input.value);
+    D.drag={pid:e.pointerId,x:e.clientX,t:performance.now(),vel:0};
+  });
+  ruler.addEventListener('pointermove',e=>{
+    const g=D.drag; if(!g || e.pointerId!==g.pid) return;
+    e.preventDefault();
+    const now=performance.now(), dx=e.clientX-g.x, dt=Math.max(1,now-g.t);
+    g.vel=0.7*g.vel+0.3*(dx/dt); g.x=e.clientX; g.t=now;
+    if(dx) nudge(dx);
+  });
+  const end=e=>{
+    const g=D.drag; if(!g || (e && e.pointerId!==g.pid)) return;
+    D.drag=null;
+    let v=(performance.now()-g.t>80)?0:g.vel;      /* 停住再放手就不滑 */
+    if(Math.abs(v)<0.25){ finish(); return; }
+    const step=()=>{
+      v*=0.93;
+      if(Math.abs(v)<0.03 || !nudge(v*16)){ D.mom=0; finish(); return; }
+      D.mom=requestAnimationFrame(step);
+    };
+    D.mom=requestAnimationFrame(step);
+  };
+  ruler.addEventListener('pointerup',end);
+  ruler.addEventListener('pointercancel',end);
+
+  DIALS.push(D);
+  refresh();
+  return D;
+}
+function refreshDials(){
+  for(let i=DIALS.length-1;i>=0;i--){
+    const D=DIALS[i];
+    if(!D.el.isConnected){ DIALS.splice(i,1); continue; }
+    if(D.el.offsetParent===null) continue;          /* 沒顯示的不用畫 */
+    if(!D.drag && !D.mom) D.refresh();
+  }
+}
+
+/* 把一個容器裡的 .g-row 滑桿（調色、遮罩）換成轉盤 */
+function dialFromRows(box,key){
+  const rows=[...box.children].filter(r=>r.classList.contains('g-row') && r.querySelector('input[type=range]'));
+  if(!rows.length) return null;
+  box.classList.add('dialized');
+  const old=box.querySelector(':scope > .dial'); if(old) old.remove();
+  const items=rows.map(row=>{
+    const input=row.querySelector('input[type=range]'), nm=row.querySelector('.g-name'), val=row.querySelector('.g-val');
+    const min=+input.min, max=+input.max;
+    return { name:nm.textContent.trim(), input,
+      def:(min<0&&max>0)?0:null,
+      text:()=>val.textContent.trim(),
+      isMod:()=>row.classList.contains('mod'),
+      /* 原本的「連點名稱兩下歸零」：送兩次 pointerup 給名稱 */
+      reset:()=>{ nm.dispatchEvent(new Event('pointerup')); nm.dispatchEvent(new Event('pointerup')); } };
+  });
+  const D=makeDial(items,{key});
+  box.insertBefore(D.el,rows[0]);
+  return D;
+}
+
+/* ── 調整分頁：BASIC＋FILM ── */
+(function(){
+  const host=$('mAdjust'); if(!host) return;
+  host.classList.add('dialized-adjust');
+  const items=[...BASIC,...FILM].filter(d=>sliderEls[d.id]).map(d=>{
+    const input=sliderEls[d.id].el;
+    return { name:d.name, input, def:d.def,
+      text:()=>input.value+(d.unit||''),
+      reset:()=>{ input.value=d.def; input.dispatchEvent(new Event('input',{bubbles:true})); input.dispatchEvent(new Event('change',{bubbles:true})); } };
+  });
+  host.appendChild(makeDial(items,{key:'adjust'}).el);
+})();
+/* ── 調色：光線／混色／分級／細節 ── */
+['grLight','grMix','grCg','grDetail'].forEach(id=>{ const b=$(id); if(b) dialFromRows(b,id); });
+document.querySelectorAll('.gr-tip').forEach(t=>t.textContent='連點圓圈兩下＝歸零');
+/* ── 裁切：水平微調 ── */
+(function(){
+  const input=$('s_cropAngle'); if(!input) return;
+  const row=input.closest('.slider-row'); row.classList.add('dial-src');
+  const D=makeDial([{ name:'水平微調', input, def:0, text:()=>$('v_cropAngle').textContent,
+    reset:()=>{ input.value=0; input.dispatchEvent(new Event('input',{bubbles:true})); input.dispatchEvent(new Event('change',{bubbles:true})); } }],{key:'crop'});
+  row.parentNode.insertBefore(D.el,row.nextSibling);
+})();
+/* ── 局部：遮罩調整、筆刷/羽化（遮罩工具每次切換會重建，所以包在 syncMaskPanel 後面） ── */
+dialFromRows($('mkSliders'),'mask');
+const _syncMaskPanelNoDial=syncMaskPanel;
+syncMaskPanel=function(){
+  _syncMaskPanelNoDial();
+  const t=$('mkTools'); if(t && !t.querySelector(':scope > .dial')) dialFromRows(t,'mkTools-'+((curMask()||{}).type||''));
+  refreshDials();
+};
+
+/* 什麼時候重畫轉盤：算圖後、點面板任何東西後（換色點/區域/子分頁）、轉向 */
+const _renderNoDial=render;
+render=function(){ _renderNoDial(); refreshDials(); };
+document.querySelector('.panel').addEventListener('click',()=>setTimeout(refreshDials,0));
+window.addEventListener('resize',()=>{ refreshDials(); layoutStage(); });
+
+/* ════ 版面：有照片時工具區常駐（像 iPhone 照片 App），縮圖列放在照片和工具區中間 ════ */
+function layoutStage(){
+  const panel=document.querySelector('.panel'), open=document.body.classList.contains('sheet-open');
+  const root=document.documentElement.style;
+  root.setProperty('--sheet-h',(open?panel.offsetHeight:0)+'px');
+  root.setProperty('--strip-h',(open && photos.length && strip.style.display!=='none' ? strip.offsetHeight : 0)+'px');
+  requestAnimationFrame(()=>{ refreshDials(); if(typeof drawMaskOverlay==='function') drawMaskOverlay(); });
+}
+window.__layoutStage=layoutStage;
+const _selectPhotoNoLayout=selectPhoto;
+selectPhoto=function(i){
+  _selectPhotoNoLayout(i);
+  if(!currentMobileTab && window.__showTab) window.__showTab('film');
+  else layoutStage();
+};
+if(window.ResizeObserver) new ResizeObserver(()=>layoutStage()).observe(document.querySelector('.panel'));
 
 autoLoadLuts();
 </script>
