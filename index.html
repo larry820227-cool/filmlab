@@ -428,13 +428,42 @@
       background:var(--panel);border:1.5px dashed var(--line);color:var(--ink);
       padding:7px 14px;border-radius:20px;font-size:12.5px;box-shadow:0 2px 8px rgba(150,105,55,.12)}
   }
+  /* ══ v6.6 手機版局部調整（遮罩） ══ */
+  #maskOv{position:absolute;left:0;top:0;display:none;touch-action:none;border-radius:10px;z-index:5;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  body.mask-editing .panel-mask,body.mask-editing .active-tag-bar{display:none!important}
+  .mk-add{display:flex;gap:6px;margin:2px 0 4px}
+  .mk-add button{flex:1;font-family:inherit;font-size:13px;padding:10px 2px;border-radius:12px;border:1.5px dashed var(--line);
+    background:var(--panel-2);color:var(--ink);cursor:pointer}
+  .mk-list{display:flex;flex-direction:column;gap:6px}
+  .mk-empty{font-size:12.5px;color:var(--ink-dim);padding:4px 2px;line-height:1.6}
+  .mk-row{display:flex;align-items:center;gap:8px;padding:9px 8px;border:1.5px dashed var(--line);border-radius:12px;cursor:pointer}
+  .mk-row.off{opacity:.5}
+  .mk-ic{width:22px;text-align:center}
+  .mk-t{flex:1;min-width:0;display:flex;flex-direction:column}
+  .mk-t b{font-size:13px;font-weight:600}
+  .mk-t small{font-size:11px;color:var(--ink-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mk-btn{background:none;border:none;cursor:pointer;font-size:15px;color:var(--ink-dim);padding:4px 7px}
+  .mk-head{display:flex;align-items:center;gap:6px}
+  .mk-head b{flex:1;font-size:13.5px}
+  .mk-pill{font-family:inherit;font-size:12.5px;padding:6px 12px;border-radius:16px;border:1.5px dashed var(--line);
+    background:transparent;color:var(--ink);cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  .mk-pill.done{border:1.5px solid var(--fuji-green);background:var(--fuji-green);color:#fff}
+  .mk-sub{display:none}
+  .mk-sub.on{display:flex;flex-direction:column;gap:8px}
+  .mk-checks{display:flex;gap:16px;font-size:13px;color:var(--ink)}
+  .mk-seg{display:flex;gap:5px}
+  .mk-seg button{flex:1;font-family:inherit;font-size:12.5px;padding:8px 2px;border-radius:10px;border:1.5px dashed var(--line);
+    background:transparent;color:var(--ink-dim);cursor:pointer}
+  .mk-seg button.on{border-style:solid;border-color:var(--ink);color:var(--ink);background:var(--panel-2)}
+  .mk-foot{display:flex;gap:8px;justify-content:space-between}
 </style>
 </head>
 <body>
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v6.5</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v6.6</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY</div>
 </header>
 
@@ -448,6 +477,7 @@
     <div id="canvasWrap">
       <div id="cvBox">
         <canvas id="cv"></canvas>
+        <canvas id="maskOv"></canvas>
         <div class="orig-badge" id="origBadge">ORIGINAL</div>
       </div>
       <div class="stage-tools">
@@ -550,6 +580,24 @@
     <div class="gr-sub" data-sub="detail"><div id="grDetail"></div></div>
     <div class="btn-row m-compact"><button class="btn btn-ghost btn-mini" id="gradeResetAll" style="font-size:11px;padding:6px 8px">全部調色重設</button>
       <span class="gr-tip">連點參數名稱兩下＝歸零</span></div>
+    </div><div class="tab-panel" data-tab="mask">
+    <div id="maskPanel" style="display:flex;flex-direction:column;gap:10px">
+      <div id="mkHome" style="display:flex;flex-direction:column;gap:10px">
+        <div class="mk-add"><button data-add="linear">▤ 漸層</button><button data-add="radial">◯ 圓形</button><button data-add="brush">🖌 筆刷</button></div>
+        <div class="mk-list" id="mkList"></div>
+        <div class="note" id="mkHint">只調照片的一部分，例如天空壓暗、人臉提亮。遮罩只屬於這張照片，不會跟著「套用到其他照片」。</div>
+      </div>
+      <div id="mkEdit" style="display:none;flex-direction:column;gap:10px">
+        <div class="mk-head"><b id="mkEditTitle"></b><button class="mk-pill" id="mkPeek">按住看原圖</button><button class="mk-pill done" id="mkDone">完成</button></div>
+        <div class="gr-seg" id="mkSeg"><button data-s="area" class="on">範圍</button><button data-s="adj">調整</button></div>
+        <div class="mk-sub on" data-s="area">
+          <div id="mkTools" style="display:flex;flex-direction:column;gap:6px"></div>
+          <div class="mk-checks"><label><input type="checkbox" id="mkInvert"> 反轉範圍</label><label><input type="checkbox" id="mkShow" checked> 顯示紅色範圍</label></div>
+        </div>
+        <div class="mk-sub" data-s="adj"><div id="mkSliders"></div></div>
+        <div class="mk-foot"><button class="btn btn-ghost btn-mini" id="mkResetAdj" style="font-size:11px;padding:6px 8px">調整歸零</button><button class="btn btn-ghost btn-mini" id="mkDel" style="font-size:11px;padding:6px 8px">刪除這個遮罩</button></div>
+      </div>
+    </div>
     </div><div class="tab-panel" data-tab="frame">
     <div>
       <h2>邊框與日期</h2>
@@ -663,6 +711,7 @@
   <button data-tab="film" class="active"><span class="ic">🎞</span>濾鏡</button>
   <button data-tab="adjust"><span class="ic">⚙︎</span>調整</button>
   <button data-tab="grade"><span class="ic">🎨</span>調色</button>
+  <button data-tab="mask"><span class="ic">◐</span>局部</button>
   <button data-tab="frame"><span class="ic">🖼</span>邊框</button>
   <button data-tab="export"><span class="ic">⬇</span>輸出</button>
 </nav>
@@ -693,7 +742,7 @@
 
 <script>
 /* ════════════════════════════════════════
-   FILM LAB v6.3 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
+   FILM LAB v6.6 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
    新增：日期戳章(7段顯示) / 漏光(種子隨機) /
    底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
 ════════════════════════════════════════ */
@@ -1211,9 +1260,11 @@ function render(){
   const low=!!(interacting && _dragLow && previewLowCanvas);
   const meta={photo:p,frameNo:currentIdx+1};
   if(low) meta.finishAt=[previewOriginalCanvas.width,previewOriginalCanvas.height];
+  /* 編輯遮罩時不加邊框，照片上的控制點才對得上 */
+  const frameOn=!compareOn && !(typeof maskEditing==='function' && maskEditing());
   const t0=performance.now();
-  const out=low ? pipeline(previewLow,p.settings,p.seed,!compareOn,previewLowCanvas,meta)
-                : pipeline(previewOriginal,p.settings,p.seed,!compareOn,previewOriginalCanvas,meta);
+  const out=low ? pipeline(previewLow,p.settings,p.seed,frameOn,previewLowCanvas,meta)
+                : pipeline(previewOriginal,p.settings,p.seed,frameOn,previewOriginalCanvas,meta);
   cv.width=out.width;cv.height=out.height;
   ctx.drawImage(out,0,0);
   if(!low) _fullMs=performance.now()-t0;
@@ -1845,6 +1896,313 @@ if($('gpuBadge')) $('gpuBadge').onclick=()=>{
         flashProgress(GPU.ok?'⚡ 預覽改用 GPU 加速':'這台裝置無法使用 GPU 加速'); }
   gpuBadge(); queueRender();
 };
+
+/* ════════════════════════════════════════
+   手機版：局部調整（遮罩）介面 v6.6
+   算圖在 engine.js（maskAlpha / applyMasks，跟電腦版同一套），這裡只管面板、照片上的控制點、手指操作
+   編輯中：預覽不加邊框（座標才對得上）、照片上的「按住看原圖」改成面板上的按鈕、點照片外面不會收面板
+   「範圍」分頁顯示紅色範圍＋控制點；「調整」分頁只留控制點，方便看顏色
+════════════════════════════════════════ */
+let maskSel=-1, maskShow=true, maskCreating=null, maskErase=false, maskSeg='area';
+let _mkDrag=null, _mkTouch=null, _mkSeq=1;
+const MASK_LABEL={linear:'漸層',radial:'圓形',brush:'筆刷'};
+const MASK_ICON={linear:'▤',radial:'◯',brush:'🖌'};
+const mkOv=$('maskOv'), mkCtx=mkOv.getContext('2d');
+const _clamp=(v,a,b)=>v<a?a:v>b?b:v;
+
+function maskEditing(){ return maskSel>=0 && !!curMask(); }
+function curMasks(){ const p=cur(); if(!p) return null; const st=p.settings; if(!st.masks) st.masks=[]; return st.masks; }
+function curMask(){ const ms=curMasks(); return ms && maskSel>=0 ? ms[maskSel]||null : null; }
+function maskTabBadge(){
+  const tb=document.querySelector('#mobileTabbar button[data-tab="mask"]');
+  const p=cur(); if(tb) tb.classList.toggle('mod',!!(p && masksActive(p.settings.masks)));
+}
+function maskChanged(fast){ if(fast) markInteract(); queueRender(); syncMaskList(); updateStripBadges(); maskTabBadge(); }
+function resizeSheet(){
+  const panel=document.querySelector('.panel');
+  if(document.body.classList.contains('sheet-open')&&panel)
+    requestAnimationFrame(()=>document.documentElement.style.setProperty('--sheet-h',panel.offsetHeight+'px'));
+}
+
+/* ── 新增 ── */
+function addMask(type){
+  const p=cur(); if(!p){ showErr('請先加入照片'); return; }
+  const ms=curMasks();
+  const ar=previewOriginalCanvas ? previewOriginalCanvas.width/previewOriginalCanvas.height : 1.5;
+  const m={id:'m'+Date.now().toString(36)+(_mkSeq++), type, on:true, invert:false, adj:defaultMaskAdj()};
+  if(type==='linear') Object.assign(m,{x0:0.5,y0:0.12,x1:0.5,y1:0.55});
+  if(type==='radial') Object.assign(m,{cx:0.5,cy:0.5,rx:0.25,ry:Math.min(0.45,0.25*ar),feather:50});
+  if(type==='brush')  Object.assign(m,{strokes:[],feather:50,flow:100,size:8});
+  m.adj.exp=type==='brush'?20:-20;      /* 先給一點效果，看得出範圍；之後到「調整」改 */
+  ms.push(m); maskSel=ms.length-1;
+  maskCreating=(type==='brush')?null:type;
+  maskErase=false; maskShow=true; $('mkShow').checked=true; maskSeg='area';
+  enterMaskMode(); maskChanged(false);
+}
+document.querySelectorAll('#maskPanel [data-add]').forEach(b=>b.onclick=()=>addMask(b.dataset.add));
+
+/* ── 進入／離開編輯 ── */
+function enterMaskMode(){
+  if(compareOn) $('compareBtn').click();
+  document.body.classList.add('mask-editing');
+  mkOv.style.display='block';
+  syncMaskPanel(); queueRender();
+}
+function exitMaskMode(){
+  maskSel=-1; maskCreating=null; _mkDrag=null; _mkTouch=null;
+  document.body.classList.remove('mask-editing');
+  mkOv.style.display='none';
+  syncMaskPanel(); queueRender();
+}
+function selectMask(i){ maskSel=i; maskCreating=null; maskErase=false; maskSeg='adj'; enterMaskMode(); }
+function deleteMask(i){
+  const ms=curMasks(); if(!ms||!ms[i]) return;
+  if(maskHasEffect(ms[i]) && !confirm('刪除「'+maskTitle(ms[i],i)+'」？')) return;
+  ms.splice(i,1);
+  if(maskSel===i) exitMaskMode(); else if(maskSel>i) maskSel--;
+  maskChanged(false); syncMaskPanel();
+}
+function maskTitle(m,i){ return (i+1)+'. '+MASK_LABEL[m.type]; }
+function maskSummary(m){
+  const parts=MASK_ADJ.filter(d=>m.adj[d.id]).map(d=>d.name+(m.adj[d.id]>0?'+':'')+m.adj[d.id]);
+  return (m.invert?'反轉・':'')+(parts.length?parts.join(' '):'還沒調整');
+}
+
+/* ── 面板 ── */
+function syncMaskList(){
+  const box=$('mkList'); const ms=curMasks();
+  box.innerHTML='';
+  if(!ms||!ms.length){ box.innerHTML='<div class="mk-empty">還沒有遮罩。點上面選一種，再用手指在照片上拉出範圍。</div>'; return; }
+  ms.forEach((m,i)=>{
+    const row=document.createElement('div');
+    row.className='mk-row'+(m.on===false?' off':'');
+    row.innerHTML=`<span class="mk-ic">${MASK_ICON[m.type]}</span><span class="mk-t"><b>${maskTitle(m,i)}</b><small>${maskSummary(m)}</small></span>`;
+    const eye=document.createElement('button'); eye.className='mk-btn'; eye.textContent=m.on===false?'🙈':'👁';
+    eye.onclick=ev=>{ ev.stopPropagation(); m.on=(m.on===false); maskChanged(false); };
+    const del=document.createElement('button'); del.className='mk-btn'; del.textContent='✕';
+    del.onclick=ev=>{ ev.stopPropagation(); deleteMask(i); };
+    row.append(eye,del);
+    row.onclick=()=>selectMask(i);
+    box.appendChild(row);
+  });
+}
+const mkRows={};
+function mkSlider(box,label,min,max,get,set,unit,dv){
+  const row=document.createElement('div'); row.className='g-row';
+  row.innerHTML=`<span class="g-name">${label}</span><input type="range" min="${min}" max="${max}" step="1"><span class="g-val"></span>`;
+  const r=row.querySelector('input'), v=row.querySelector('.g-val'), nm=row.querySelector('.g-name');
+  const show=x=>{ v.textContent=(unit?x+unit:(x>0?'+':'')+x); row.classList.toggle('mod',x!==dv); };
+  const sync=()=>{ const x=get(); r.value=x; show(x); };
+  r.addEventListener('input',()=>{ set(+r.value,true); show(+r.value); });
+  /* 連點名稱兩下＝歸零（iPhone 沒有 dblclick，用兩次 pointerup 間隔判斷） */
+  let last=0;
+  nm.addEventListener('pointerup',()=>{ const t=Date.now(); if(t-last<350){ set(dv,false); sync(); last=0; } else last=t; });
+  box.appendChild(row); sync();
+  return {row,sync};
+}
+(function buildMaskSliders(){
+  const box=$('mkSliders');
+  MASK_ADJ.forEach(d=>{
+    mkRows[d.id]=mkSlider(box,d.name,-100,100,
+      ()=>{ const m=curMask(); return m?(m.adj[d.id]||0):0; },
+      (x,fast)=>{ const m=curMask(); if(!m) return; m.adj[d.id]=x; maskChanged(fast); },'',0);
+  });
+})();
+function syncMaskPanel(){
+  syncMaskList();
+  const m=curMask();
+  $('mkEdit').style.display=m?'flex':'none';
+  $('mkHome').style.display=m?'none':'flex';
+  document.querySelectorAll('#mkSeg button').forEach(b=>b.classList.toggle('on',b.dataset.s===maskSeg));
+  document.querySelectorAll('#mkEdit .mk-sub').forEach(s=>s.classList.toggle('on',s.dataset.s===maskSeg));
+  if(m){
+    $('mkEditTitle').textContent=maskTitle(m,maskSel);
+    MASK_ADJ.forEach(d=>mkRows[d.id].sync());
+    $('mkInvert').checked=!!m.invert;
+    $('mkShow').checked=maskShow;
+    const tools=$('mkTools'); tools.innerHTML='';
+    if(m.type==='linear'){
+      tools.innerHTML='<div class="note">用手指在照片上拉一條線：<b>起點那側效果最強</b>，到終點完全沒效果。之後拖兩端的白點改方向，拖中間的橘點（或線以外任何地方）整個移動。</div>';
+    }else if(m.type==='radial'){
+      tools.innerHTML='<div class="note">從<b>中心往外拉</b>畫出圓圈。拖圈內移動，拖四周的白點改大小；想調圈外就勾「反轉範圍」。</div>';
+      mkSlider(tools,'羽化',0,100,()=>m.feather==null?50:m.feather,(x,f)=>{ m.feather=x; maskChanged(f); },'',50);
+    }else{
+      const er=document.createElement('div'); er.className='mk-seg';
+      er.innerHTML='<button data-e="0">🖌 塗</button><button data-e="1">🧽 擦</button><button data-e="undo">↶ 上一筆</button><button data-e="clear">清除</button>';
+      er.querySelectorAll('button').forEach(b=>{
+        b.classList.toggle('on',b.dataset.e===(maskErase?'1':'0'));
+        b.onclick=()=>{
+          if(b.dataset.e==='undo'){ if(m.strokes.length){ m.strokes.pop(); maskChanged(false); } return; }
+          if(b.dataset.e==='clear'){ if(m.strokes.length&&confirm('清除這個筆刷遮罩的全部筆畫？')){ m.strokes=[]; maskChanged(false); } return; }
+          maskErase=b.dataset.e==='1'; er.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+        };
+      });
+      tools.appendChild(er);
+      mkSlider(tools,'大小',1,40,()=>m.size||8,x=>{ m.size=x; drawMaskOverlay(true); },'%',8);
+      mkSlider(tools,'羽化',0,100,()=>m.feather==null?50:m.feather,(x,f)=>{ m.feather=x; maskChanged(f); },'',50);
+      mkSlider(tools,'強度',5,100,()=>m.flow==null?100:m.flow,(x,f)=>{ m.flow=x; maskChanged(f); },'%',100);
+    }
+  }
+  maskTabBadge(); resizeSheet();
+}
+document.querySelectorAll('#mkSeg button').forEach(b=>b.onclick=()=>{ maskSeg=b.dataset.s; syncMaskPanel(); drawMaskOverlay(); });
+$('mkInvert').onchange=()=>{ const m=curMask(); if(!m) return; m.invert=$('mkInvert').checked; maskChanged(false); };
+$('mkShow').onchange=()=>{ maskShow=$('mkShow').checked; drawMaskOverlay(); };
+$('mkDone').onclick=exitMaskMode;
+$('mkDel').onclick=()=>{ if(maskSel>=0) deleteMask(maskSel); };
+$('mkResetAdj').onclick=()=>{ const m=curMask(); if(!m) return; m.adj=defaultMaskAdj(); syncMaskPanel(); maskChanged(false); };
+/* 按住看原圖（編輯中照片被拿來畫範圍，所以改成按鈕） */
+(function(){
+  const b=$('mkPeek'); let on=false;
+  const down=e=>{ e.preventDefault(); on=true; mkOv.style.visibility='hidden'; showOriginal(true); };
+  const up=()=>{ if(!on) return; on=false; mkOv.style.visibility=''; showOriginal(false); };
+  b.addEventListener('pointerdown',down); b.addEventListener('pointerup',up);
+  b.addEventListener('pointercancel',up); b.addEventListener('pointerleave',up);
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+})();
+
+/* ── 照片上的疊圖：紅色範圍＋控制點＋筆刷圈 ── */
+let _redKey=null, _redCanvas=null;
+function drawMaskOverlay(sizePreview){
+  if(mkOv.style.display==='none') return;
+  /* 疊圖貼齊照片（#cvBox 可能比照片大） */
+  const W=cv.clientWidth, H=cv.clientHeight; if(!W||!H) return;
+  mkOv.style.left=cv.offsetLeft+'px'; mkOv.style.top=cv.offsetTop+'px';
+  mkOv.style.width=W+'px'; mkOv.style.height=H+'px';
+  const dpr=window.devicePixelRatio||1, pw=Math.round(W*dpr), ph=Math.round(H*dpr);
+  if(mkOv.width!==pw||mkOv.height!==ph){ mkOv.width=pw; mkOv.height=ph; }
+  const x=mkCtx; x.setTransform(1,0,0,1,0,0); x.clearRect(0,0,pw,ph);
+  const m=curMask(); if(!m) return;
+  if(maskShow && maskSeg==='area' && cv.width>0){
+    const A=maskAlpha(m,cv.width,cv.height);
+    if(_redKey!==A){
+      const c=_redCanvas||document.createElement('canvas'); c.width=cv.width; c.height=cv.height;
+      const id=new ImageData(cv.width,cv.height), d=id.data;
+      for(let i=0,j=0;i<A.length;i++,j+=4){ d[j]=235; d[j+1]=48; d[j+2]=40; d[j+3]=A[i]*120; }
+      c.getContext('2d').putImageData(id,0,0); _redCanvas=c; _redKey=A;
+    }
+    x.imageSmoothingEnabled=true; x.drawImage(_redCanvas,0,0,pw,ph);
+  }
+  x.scale(dpr,dpr);
+  const dot=(px,py,r,fill)=>{ x.beginPath(); x.arc(px,py,r,0,7); x.fillStyle=fill||'#fff'; x.fill(); x.lineWidth=1.5; x.strokeStyle='rgba(0,0,0,.55)'; x.stroke(); };
+  x.lineWidth=1.5; x.strokeStyle='rgba(255,255,255,.95)'; x.shadowColor='rgba(0,0,0,.5)'; x.shadowBlur=3;
+  if(m.type==='linear' && !(maskCreating && !_mkDrag)){
+    const ax=m.x0*W, ay=m.y0*H, bx=m.x1*W, by=m.y1*H, dx=bx-ax, dy=by-ay, len=Math.hypot(dx,dy)||1;
+    const nx=-dy/len*(W+H), ny=dx/len*(W+H);
+    const line=(px,py,dash)=>{ x.setLineDash(dash?[6,5]:[]); x.beginPath(); x.moveTo(px-nx,py-ny); x.lineTo(px+nx,py+ny); x.stroke(); };
+    line(ax,ay,false); line((ax+bx)/2,(ay+by)/2,true); line(bx,by,false); x.setLineDash([]);
+    x.shadowBlur=0;
+    dot(ax,ay,8); dot(bx,by,8); dot((ax+bx)/2,(ay+by)/2,9,'#e0762f');
+  }else if(m.type==='radial' && !(maskCreating && !_mkDrag)){
+    const cx=m.cx*W, cy=m.cy*H, rx=m.rx*W, ry=m.ry*H, f=(m.feather==null?50:m.feather)/100;
+    x.beginPath(); x.ellipse(cx,cy,Math.max(1,rx),Math.max(1,ry),0,0,7); x.stroke();
+    x.setLineDash([5,5]); x.beginPath(); x.ellipse(cx,cy,Math.max(1,rx*(1-f)),Math.max(1,ry*(1-f)),0,0,7); x.stroke(); x.setLineDash([]);
+    x.shadowBlur=0;
+    dot(cx,cy,9,'#e0762f'); dot(cx+rx,cy,7); dot(cx-rx,cy,7); dot(cx,cy+ry,7); dot(cx,cy-ry,7);
+  }else if(m.type==='brush' && (_mkTouch || sizePreview===true)){
+    /* 手指會擋住，所以畫筆刷圈；調大小滑桿時在中間示範 */
+    const p=_mkTouch||[W/2,H/2], long=Math.max(W,H), r=(m.size||8)/200*long, fe=(m.feather==null?50:m.feather)/100;
+    x.beginPath(); x.arc(p[0],p[1],r,0,7); x.stroke();
+    if(fe>0.02){ x.setLineDash([4,4]); x.beginPath(); x.arc(p[0],p[1],Math.max(1,r-fe*0.04*long),0,7); x.stroke(); x.setLineDash([]); }
+    if(maskErase){ x.font='bold 15px sans-serif'; x.fillStyle='#fff'; x.textAlign='center'; x.fillText('−',p[0],p[1]+5); x.textAlign='left'; }
+  }
+  x.shadowBlur=0;
+  const banner=maskCreating ? (maskCreating==='linear'?'用手指拉一條線（起點＝效果最強）':'從中心往外拉出圓圈')
+             : (m.type==='brush' && !m.strokes.length ? '用手指塗要調整的地方' : '');
+  if(banner){
+    x.font='13px "LXGW WenKai TC",sans-serif'; x.textAlign='center';
+    const tw=Math.min(W-16,x.measureText(banner).width+24); x.fillStyle='rgba(40,30,20,.72)';
+    x.beginPath(); x.roundRect ? x.roundRect(W/2-tw/2,10,tw,28,14) : x.rect(W/2-tw/2,10,tw,28); x.fill();
+    x.fillStyle='#fff'; x.fillText(banner,W/2,29); x.textAlign='left';
+  }
+}
+/* render 之後順便畫疊圖；照片大小改變（面板高度變了）也重畫 */
+const _renderNoMask=render;
+render=function(){ _renderNoMask(); drawMaskOverlay(); };
+if(window.ResizeObserver){ const ro=new ResizeObserver(()=>drawMaskOverlay()); ro.observe(cv); ro.observe(document.getElementById('cvBox')); }
+window.addEventListener('resize',()=>drawMaskOverlay());
+
+/* ── 手指操作（只認第一根手指） ── */
+/* 位置一律量照片本身（面板高度一變，照片會移動） */
+function _mkPos(e){ const r=cv.getBoundingClientRect(); return {u:(e.clientX-r.left)/r.width, v:(e.clientY-r.top)/r.height, px:e.clientX-r.left, py:e.clientY-r.top, W:r.width, H:r.height}; }
+mkOv.addEventListener('pointerdown',e=>{
+  const m=curMask(); if(!m || _mkDrag) return;
+  drawMaskOverlay();   /* 先把疊圖對齊照片 */
+  e.preventDefault(); try{ mkOv.setPointerCapture(e.pointerId); }catch(_){}
+  const P=_mkPos(e), W=P.W, H=P.H, hit=e.pointerType==='mouse'?12:26;
+  const near=(ax,ay)=>Math.hypot(P.px-ax,P.py-ay)<=hit;
+  const pid=e.pointerId;
+  if(m.type==='brush'){
+    m.strokes.push({r:(m.size||8)/200, erase:maskErase, pts:[[_clamp(P.u,-0.1,1.1),_clamp(P.v,-0.1,1.1)]]});
+    _mkDrag={pid,kind:'brush'}; _mkTouch=[P.px,P.py]; maskChanged(true); return;
+  }
+  if(!maskCreating && m.type==='linear'){
+    const ax=m.x0*W, ay=m.y0*H, bx=m.x1*W, by=m.y1*H;
+    const kind=near(ax,ay)?'p0':near(bx,by)?'p1':'move';
+    _mkDrag={pid,kind,u:P.u,v:P.v,o:{x0:m.x0,y0:m.y0,x1:m.x1,y1:m.y1}};
+    return;
+  }
+  if(!maskCreating && m.type==='radial'){
+    const cx=m.cx*W, cy=m.cy*H, rx=m.rx*W, ry=m.ry*H;
+    let kind=null;
+    if(near(cx+rx,cy)||near(cx-rx,cy)) kind='rx';
+    else if(near(cx,cy+ry)||near(cx,cy-ry)) kind='ry';
+    else { const u=(P.px-cx)/Math.max(1,rx), v=(P.py-cy)/Math.max(1,ry); if(u*u+v*v<=1.2) kind='move'; }
+    _mkDrag=kind?{pid,kind,u:P.u,v:P.v,o:{cx:m.cx,cy:m.cy}}:null;
+    return;
+  }
+  /* 新增後第一次拖：直接畫出範圍 */
+  if(m.type==='linear'){ m.x0=m.x1=P.u; m.y0=m.y1=P.v; _mkDrag={pid,kind:'p1',create:true}; }
+  if(m.type==='radial'){ m.cx=P.u; m.cy=P.v; m.rx=m.ry=0.002; _mkDrag={pid,kind:'create'}; }
+  drawMaskOverlay();
+});
+mkOv.addEventListener('pointermove',e=>{
+  const m=curMask(); if(!m || !_mkDrag || e.pointerId!==_mkDrag.pid) return;
+  e.preventDefault();
+  const P=_mkPos(e), k=_mkDrag.kind;
+  if(k==='brush'){
+    _mkTouch=[P.px,P.py];
+    const s=m.strokes[m.strokes.length-1], last=s.pts[s.pts.length-1];
+    const minStep=Math.max(0.0015,s.r*0.3);
+    if(Math.hypot((P.u-last[0])*P.W,(P.v-last[1])*P.H)/Math.max(P.W,P.H) < minStep){ drawMaskOverlay(); return; }
+    s.pts.push([_clamp(P.u,-0.1,1.1),_clamp(P.v,-0.1,1.1)]);
+  }else if(k==='p0'){ m.x0=P.u; m.y0=P.v; }
+  else if(k==='p1'){ m.x1=P.u; m.y1=P.v; }
+  else if(k==='move'){
+    const du=P.u-_mkDrag.u, dv=P.v-_mkDrag.v, o=_mkDrag.o;
+    if(m.type==='linear'){ m.x0=o.x0+du; m.y0=o.y0+dv; m.x1=o.x1+du; m.y1=o.y1+dv; }
+    else { m.cx=_clamp(o.cx+du,-0.2,1.2); m.cy=_clamp(o.cy+dv,-0.2,1.2); }
+  }else if(k==='rx'){ m.rx=Math.max(0.01,Math.abs(P.u-m.cx)); }
+  else if(k==='ry'){ m.ry=Math.max(0.01,Math.abs(P.v-m.cy)); }
+  else if(k==='create'){ m.rx=Math.max(0.005,Math.abs(P.u-m.cx)); m.ry=Math.max(0.005,Math.abs(P.v-m.cy)); }
+  maskChanged(true);
+});
+function _mkEnd(e){
+  if(!_mkDrag || (e && e.pointerId!==_mkDrag.pid)) return;
+  const m=curMask(), created=_mkDrag.create||_mkDrag.kind==='create';
+  if(created && m){
+    /* 只點一下沒拉：給個預設大小 */
+    if(m.type==='linear' && Math.hypot(m.x1-m.x0,m.y1-m.y0)<0.02){ m.y1=Math.min(1,m.y0+0.35); m.x1=m.x0; }
+    if(m.type==='radial' && m.rx<0.02 && m.ry<0.02){ m.rx=0.2; m.ry=0.2*(cv.width/cv.height); }
+    maskCreating=null;
+  }
+  _mkDrag=null; _mkTouch=null;
+  maskChanged(false);
+  if(created){ maskSeg='adj'; syncMaskPanel(); }   /* 範圍畫好了 → 直接到調整 */
+}
+mkOv.addEventListener('pointerup',_mkEnd);
+mkOv.addEventListener('pointercancel',_mkEnd);
+mkOv.addEventListener('contextmenu',e=>e.preventDefault());
+
+/* 離開「局部」分頁或收起面板 → 結束編輯 */
+$('mobileTabbar').addEventListener('click',()=>{ if(currentMobileTab!=='mask' && maskSel>=0) exitMaskMode(); else if(currentMobileTab==='mask') syncMaskPanel(); });
+
+/* 換照片、刪照片：結束編輯、面板換成那張的遮罩 */
+const _selectPhotoNoMask=selectPhoto;
+selectPhoto=function(i){ if(maskSel>=0){ maskSel=-1; maskCreating=null; _mkDrag=null; document.body.classList.remove('mask-editing'); mkOv.style.display='none'; } _selectPhotoNoMask(i); syncMaskPanel(); };
+const _removePhotoNoMask=removePhoto;
+removePhoto=function(i){ maskSel=-1; maskCreating=null; _mkDrag=null; document.body.classList.remove('mask-editing'); mkOv.style.display='none'; _removePhotoNoMask(i); syncMaskPanel(); };
+syncMaskPanel();
 
 autoLoadLuts();
 </script>
