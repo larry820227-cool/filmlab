@@ -1,0 +1,25 @@
+{
+  "name": "FILM LAB Pro",
+  "short_name": "FILM LAB Pro",
+  "description": "電腦版：富士底片感照片調色，全本地運算",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#faf3e6",
+  "theme_color": "#faf3e6",
+  "icons": [
+    {
+      "src": "../icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "../icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -8,14 +8,24 @@ https://larry820227-cool.github.io/filmlab/
 - 主要使用情境：iPhone Safari（手機版要像 VSCO / Lightroom Mobile 一樣順手），電腦版也要能用
 - 擁有者在 Windows + PowerShell 開發；GitHub 操作請一步一步說明
 
-## 檔案
-- `index.html`：整個 App 都在這一個檔案（HTML + CSS + JS，JSZip 內嵌）
-- `sw.js`：Service Worker。**每次發版都要把 `CACHE` 版本號加一**
-- `luts.zip`：同網域的 LUT 包（33grid，照片模擬用）。不要改回 GitHub Releases（會被 CORS 擋）
-- `manifest.json`、`icon-192.png`、`icon-512.png`
+## 檔案（v6.3 起拆成手機版／電腦版）
+- `engine.js`：**兩版共用的調色引擎**（濾鏡資料、調色、LUT、GPU、質感、邊框、`pipeline`、`renderFullCanvas`、設定碼、LUT 包載入）。不碰 DOM 元素；要通知介面走 `FL_HOOKS`。一般 script（非 module），函式即全域
+- `jszip.min.js`：JSZip 3.10.1（原本內嵌，抽出來共用）
+- `index.html`：**手機版**介面（`/filmlab/`）。不論螢幕寬度都用手機版面；寬螢幕會置中成 600px 並顯示「開電腦版」
+- `pro/index.html`：**電腦版**介面（`/filmlab/pro/`）。右側面板全展開、預覽解析度依螢幕給到 2400px（GPU 時）、鍵盤快捷鍵（? 看表）
+- `sw.js`（手機版，CACHE `filmlab-vNN`）、`pro/sw.js`（電腦版，CACHE `filmlab-pro-vNN`）：各管各的 scope，**清舊快取只清自己前綴的**（Cache Storage 是全網域共用）
+- `luts.zip`：同網域的 LUT 包（33grid，照片模擬用），兩版共用，IndexedDB 快取也共用。不要改回 GitHub Releases（會被 CORS 擋）
+- `manifest.json`、`pro/manifest.json`、`icon-192.png`、`icon-512.png`
 
-## 目前版本：v6.2（2026-11-27 已上傳）
-repo 上目前是 v5.9。v6.x 新增：
+## 發版檢查表
+1. 改了 `engine.js` → 兩個 index.html 的 `engine.js?v=NN` 和兩個 sw.js 的 ASSETS 裡的 `?v=NN` 一起加一
+2. 改了哪一版就把那一版 sw.js 的 `CACHE` 加一（改引擎＝兩版都加）
+3. 測試：抽 `<script>` 跑 `node --check`；用無頭 Edge（puppeteer-core）把舊版／手機版／電腦版的 `renderFullCanvas` 與 `pipeline` 逐像素比對（顆粒圖塊用 Math.random，比對前要固定種子並清 `grainTile`）
+4. 只動介面的修改，只改那一版的 index.html；兩版邏輯本來就不同，不要硬抽共用介面
+
+## 版本
+- v6.3（2026-11-27）：拆成手機版／電腦版＋共用 engine.js。拆版前後輸出逐像素相同（5 組設定含 LUT/全套調色/三種邊框/日期，下載與 GPU 預覽都比過）
+- v6.2 以前是單一 index.html。v6.x 新增：
 
 ### v6.0 調色分頁（底部工具列「🎨 調色」）
 子分頁：光線｜曲線｜混色｜分級｜細節
@@ -29,7 +39,7 @@ repo 上目前是 v5.9。v6.x 新增：
 - 底片濾鏡＋全域調色 → 合併成 52³ LUT（`getCombinedLUT`，格點剛好是 8-bit 整數），GPU 一次查表（`gpuColor`）
 - 只用在預覽；**下載輸出走 CPU**（`renderFullCanvas`），已驗證 GPU/CPU 平均差 < 0.4/255、最大 3/255
 - 拖曳滑桿/曲線/色輪時用半解析度預覽（`markInteract` / `previewLowCanvas`），停手 0.2 秒補完整畫質
-- 出錯自動退回 CPU；電腦版標題旁 `#gpuBadge` 可手動切換（記在 localStorage `flNoGPU`）
+- 出錯自動退回 CPU（引擎呼叫 `FL_HOOKS.gpuLost`）；電腦版標題旁 `#gpuBadge` 可手動切換（記在 localStorage `flNoGPU`）
 
 ### v6.2 局部亮部/陰影
 - 亮部、陰影改為局部色調映射：底層（模糊亮度）/細節分離，邊緣感知權重 `exp(-((Y-Yb)/18)^2)` 防光暈，彩度只放大 k^0.6
@@ -46,11 +56,11 @@ repo 上目前是 v5.9。v6.x 新增：
 - 記憶體很緊，大圖要小心
 
 ## 下一步（依優先順序）
-1. **把 v6.2 上傳並確認手機上看得到**（commit + push，必要時提醒清快取/完全關閉 PWA 再開）
-2. **拆成兩個版本**：`/filmlab/`（手機版）與 `/filmlab/pro/`（電腦版），調色引擎抽成共用 `engine.js`，設定碼互通
+1. ~~上傳 v6.2~~（2026-11-27 完成）
+2. ~~拆成手機版／電腦版＋共用 engine.js~~（v6.3 完成）。電腦版介面之後可再往桌面習慣做：滾輪縮放/100% 檢視、直方圖常駐、面板分區收合、多選批次
 3. **電腦版 RAW**：用 npm 套件 `libraw-wasm`（LibRaw 的 WebAssembly 版，需要 SharedArrayBuffer）
    - 需要跨來源隔離（COOP/COEP），GitHub Pages 不能設 header → 只在 `/pro/` 的 Service Worker scope 內補 header，手機版不受影響
-   - Google Fonts 的 `<link>` 要加 `crossorigin`
+   - Google Fonts 的 `<link>` 要加 `crossorigin`（v6.3 電腦版已加）
    - 先在 16-bit 線性資料做 RAW 顯影（曝光、相機白平衡為起點、亮部復原），再轉 8-bit 接現有管線
    - 富士 X-Trans（.RAF）要用真的檔案測試，請向擁有者要範例檔
 4. 復原/重做、自動保存（目前重新整理就會遺失照片與調整）

@@ -1,0 +1,1647 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#faf3e6">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="../icon-192.png">
+<link rel="apple-touch-icon" href="../icon-192.png">
+<title>FILM LAB Pro · 電腦版</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet" crossorigin>
+<script src="../jszip.min.js"></script>
+<script src="../engine.js?v=63"></script>
+<style>
+  :root{
+    --body:#faf3e6; --panel:#fffaf0; --panel-2:#f1e5cf; --line:#dcc9a8;
+    --ink:#5b4a36; --ink-dim:#a68f6f;
+    --fuji-green:#e0762f; --accent:#c9641f; --lut:#c88ba8;
+    --mono:"LXGW WenKai TC","IBM Plex Mono","Courier New",monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--body);color:var(--ink);
+    font-family:"LXGW WenKai TC","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;min-height:100vh}
+  header{display:flex;align-items:center;gap:14px;padding:14px 22px;
+    border-bottom:1px solid var(--line);background:linear-gradient(180deg,#fffdf6,#faf3e6)}
+  .brand-chip{background:var(--fuji-green);color:#fff;font-family:var(--mono);
+    font-weight:700;font-size:13px;letter-spacing:.18em;padding:6px 12px;border-radius:4px}
+  header h1{font-size:16px;font-weight:600;letter-spacing:.06em}
+  header .sub{font-family:var(--mono);font-size:11px;color:var(--ink-dim);margin-left:auto;letter-spacing:.1em}
+
+  .app{display:grid;grid-template-columns:1fr 340px;min-height:calc(100vh - 57px)}
+  @media(max-width:940px){.app{grid-template-columns:1fr}}
+
+  .stage{display:flex;flex-direction:column;align-items:center;justify-content:center;
+    padding:22px;background:radial-gradient(ellipse at 50% 30%, #fffdf6 0%, #faf3e6 60%, #f3e7d1 100%)}
+  .drop{border:1.5px dashed var(--line);border-radius:10px;width:min(560px,100%);
+    padding:64px 30px;text-align:center;color:var(--ink-dim);cursor:pointer;transition:.2s}
+  .drop:hover,.drop.over{border-color:var(--fuji-green);background:rgba(0,160,90,.06);color:var(--ink)}
+  .drop .big{font-size:38px;margin-bottom:12px}
+  .drop b{color:var(--ink)}
+  .drop small{display:block;margin-top:10px;font-family:var(--mono);font-size:11px}
+  #canvasWrap{display:none;position:relative;max-width:100%;text-align:center}
+  #cvBox{position:relative;display:inline-block}
+  canvas#cv{max-width:100%;max-height:56vh;display:block;border-radius:6px;
+    box-shadow:0 12px 32px rgba(150,105,55,.22);cursor:pointer}
+  .hint{margin-top:10px;font-family:var(--mono);font-size:11px;color:var(--ink-dim);letter-spacing:.06em}
+  .orig-badge{position:absolute;top:10px;left:10px;display:none;background:rgba(0,0,0,.7);
+    color:#fff;font-family:var(--mono);font-size:11px;padding:4px 10px;border-radius:4px;letter-spacing:.15em;z-index:3}
+  .stage-tools{margin-top:10px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+  .tool-btn{background:var(--panel-2);color:var(--ink);border:1px solid var(--line);border-radius:6px;
+    padding:6px 14px;font-size:12px;cursor:pointer;font-family:inherit;transition:.15s}
+  .tool-btn:hover{border-color:var(--fuji-green)}
+  .tool-btn.on{background:var(--fuji-green);border-color:var(--fuji-green);color:#fff}
+
+  .filmstrip{display:none;width:100%;margin-top:12px;padding:10px 8px;
+    background:#fdf6ea;border-radius:8px;border:1px solid var(--line);
+    overflow-x:auto;white-space:nowrap;
+    background-image:repeating-linear-gradient(90deg,transparent 0 14px,rgba(140,100,50,.1) 14px 18px)}
+  .thumb{display:inline-block;position:relative;width:92px;height:70px;margin:0 5px;
+    border-radius:4px;overflow:hidden;cursor:pointer;border:2px solid transparent;vertical-align:middle}
+  .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .thumb.active{border-color:var(--fuji-green)}
+  .thumb .rm{position:absolute;top:2px;right:2px;background:rgba(0,0,0,.7);color:#fff;
+    border:none;border-radius:3px;font-size:10px;width:16px;height:16px;line-height:14px;cursor:pointer;padding:0;z-index:2}
+  .thumb .ck{position:absolute;top:3px;left:3px;width:16px;height:16px;accent-color:var(--fuji-green);cursor:pointer;z-index:2}
+  .thumb .tag{position:absolute;bottom:0;left:0;right:0;height:17px;line-height:14px;
+    font-family:var(--mono);font-size:8.5px;color:#fff;text-align:center;
+    background:rgba(0,0,0,.55);letter-spacing:.02em;overflow:hidden}
+  .thumb-add{display:inline-block;width:92px;height:70px;margin:0 5px;border:1.5px dashed var(--line);
+    border-radius:4px;color:var(--ink-dim);font-size:22px;cursor:pointer;vertical-align:middle;background:none;transition:.15s}
+  .thumb-add:hover{border-color:var(--fuji-green);color:var(--fuji-green)}
+  .strip-tools{width:100%;margin-top:6px;font-size:11.5px;color:var(--ink-dim);
+    display:flex;gap:14px;justify-content:center}
+  .strip-tools button{background:none;border:none;color:var(--ink-dim);text-decoration:underline;
+    cursor:pointer;font-family:inherit;font-size:11.5px}
+  .strip-tools button:hover{color:var(--ink)}
+
+  .panel{background:var(--panel);border-left:1px solid var(--line);padding:18px;
+    display:flex;flex-direction:column;gap:16px;overflow-y:auto;max-height:calc(100vh - 57px)}
+  @media(max-width:940px){.panel{border-left:none;border-top:1px solid var(--line);max-height:none}}
+  .panel h2{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--ink-dim);
+    letter-spacing:.22em;text-transform:uppercase;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+  .panel h2 .help{background:var(--panel-2);border:1px solid var(--line);color:var(--ink-dim);
+    font-family:var(--mono);font-size:10px;width:16px;height:16px;line-height:14px;text-align:center;
+    border-radius:50%;cursor:pointer;padding:0;letter-spacing:0}
+  .panel h2 .help:hover{background:var(--fuji-green);color:#fff;border-color:var(--fuji-green)}
+  .panel h2 .mini-act{margin-left:auto;background:var(--panel-2);border:1px solid var(--line);
+    color:var(--ink);font-size:10.5px;padding:3px 9px;border-radius:5px;cursor:pointer;
+    font-family:inherit;letter-spacing:.05em}
+  .panel h2 .mini-act:hover{border-color:var(--fuji-green)}
+  .note{font-size:11px;color:var(--ink-dim);line-height:1.55;margin-top:6px}
+  .note b{color:var(--accent)}
+
+  .films{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .film{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--panel-2);
+    cursor:pointer;text-align:left;transition:transform .12s,border-color .12s;padding:0;position:relative}
+  .film:hover{transform:translateY(-2px)}
+  .film.active{border-color:var(--fuji-green);box-shadow:0 0 0 1px var(--fuji-green)}
+  .film .stripe{height:6px}
+  .film .body{padding:7px 9px 0}
+  .film .name{padding:0 9px;font-family:var(--mono);font-size:11.5px;font-weight:700;letter-spacing:.02em;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .film .desc{padding:0 9px 7px;font-size:10.5px;color:var(--ink-dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .film .lut-badge{position:absolute;top:8px;right:6px;background:var(--lut);color:#fff;
+    font-family:var(--mono);font-size:8.5px;padding:1.5px 5px;border-radius:3px;letter-spacing:.05em}
+  .film .rm-lut{position:absolute;top:8px;right:6px;background:rgba(0,0,0,.6);color:#fff;border:none;
+    width:16px;height:16px;line-height:14px;border-radius:3px;cursor:pointer;font-size:11px;display:none;padding:0}
+  .film:hover .rm-lut{display:block}
+  .film:hover .lut-badge{display:none}
+  .lut-add{border:1.5px dashed var(--line);border-radius:6px;background:transparent;color:var(--ink-dim);
+    padding:14px 8px;cursor:pointer;font-family:inherit;font-size:11.5px;grid-column:span 2;transition:.15s;
+    display:flex;flex-direction:column;align-items:center;gap:4px}
+  .lut-add:hover{border-color:var(--lut);color:var(--lut)}
+  .lut-add .plus{font-size:18px;line-height:1}
+  .lut-add small{font-family:var(--mono);font-size:10px;opacity:.7}
+
+  .slider-row{display:flex;flex-direction:column;gap:4px;margin-bottom:11px}
+  .slider-row label{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-dim)}
+  .slider-row label span{font-family:var(--mono);color:var(--ink)}
+  .slider-row .dice{background:none;border:none;cursor:pointer;font-size:13px;padding:0 4px;opacity:.7}
+  .slider-row .dice:hover{opacity:1}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:4px;
+    border-radius:2px;background:var(--line);outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:15px;height:15px;
+    border-radius:50%;background:var(--fuji-green);border:2px solid #0e0f10;cursor:pointer}
+  input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;
+    background:var(--fuji-green);border:2px solid #0e0f10;cursor:pointer}
+
+  .ctrl-row{display:flex;gap:8px;align-items:center;margin-bottom:10px;font-size:12px;color:var(--ink-dim)}
+  .ctrl-row select,.ctrl-row input[type=text]{flex:1;background:#fdf6ea;color:var(--ink);
+    border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-family:inherit;font-size:12px}
+  .ctrl-row .tool-btn{padding:6px 10px}
+  .switch-row{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-dim);margin-bottom:10px}
+  .switch-row input[type=checkbox]{width:16px;height:16px;accent-color:var(--fuji-green)}
+
+  details{border:1px solid var(--line);border-radius:8px;background:var(--panel-2)}
+  details summary{cursor:pointer;padding:10px 12px;font-family:var(--mono);font-size:11px;
+    letter-spacing:.14em;color:var(--ink-dim);text-transform:uppercase;user-select:none}
+  details[open] summary{border-bottom:1px solid var(--line)}
+  details .inner{padding:12px}
+  textarea#codeBox{width:100%;height:66px;background:#fdf6ea;color:var(--accent);
+    border:1px solid var(--line);border-radius:6px;font-family:var(--mono);font-size:10.5px;padding:8px;resize:vertical}
+
+  .btns{display:flex;flex-direction:column;gap:9px;margin-top:auto}
+  .btn{border:none;border-radius:8px;padding:11px;font-size:13.5px;font-weight:600;
+    cursor:pointer;font-family:inherit;letter-spacing:.04em;transition:filter .15s}
+  .btn:hover{filter:brightness(1.12)}
+  .btn-primary{background:var(--fuji-green);color:#fff}
+  .btn-second{background:var(--panel-2);color:var(--ink);border:1px solid var(--line)}
+  .btn-ghost{background:transparent;color:var(--ink-dim);border:1px solid var(--line)}
+  .btn-mini{padding:7px 10px;font-size:12px;border-radius:6px}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn-row{display:flex;gap:8px}
+  .btn-row .btn{flex:1}
+  #fileInput,#lutInput{display:none}
+  .progress{display:none;font-family:var(--mono);font-size:11px;color:var(--accent);text-align:center}
+  .err{display:none;font-size:11.5px;color:#e07a6a;line-height:1.5;text-align:center}
+  .privacy{font-size:11px;color:var(--ink-dim);line-height:1.6;border-top:1px solid var(--line);padding-top:12px}
+  .privacy b{color:var(--accent)}
+  .reset-link{font-size:11px;color:var(--ink-dim);text-decoration:underline;cursor:pointer;
+    background:none;border:none;font-family:inherit;margin-left:auto}
+
+  .modal-mask{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;
+    align-items:center;justify-content:center;z-index:100;padding:20px}
+  .modal-mask.on{display:flex}
+  .modal{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    max-width:480px;width:100%;padding:22px;max-height:90vh;overflow-y:auto}
+  .modal.wide{max-width:860px}
+  .modal h3{font-size:15px;margin-bottom:10px}
+  .modal p{font-size:13px;line-height:1.7;color:var(--ink);margin-bottom:12px}
+  .modal a{color:var(--accent);text-decoration:underline}
+  .modal .step{background:var(--panel-2);border-left:3px solid var(--fuji-green);
+    padding:10px 14px;border-radius:0 6px 6px 0;margin:10px 0;font-size:13px}
+  .modal .btn{margin-top:14px;width:100%}
+  .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+  .g-item{cursor:pointer;border:2px solid transparent;border-radius:8px;overflow:hidden;
+    background:var(--panel-2);transition:.15s;text-align:center}
+  .g-item:hover{border-color:var(--fuji-green);transform:translateY(-2px)}
+  .g-item canvas{width:100%;display:block}
+  .g-item .g-name{font-family:var(--mono);font-size:10.5px;padding:6px 4px;color:var(--ink);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* 調整面板次要功能 */
+  .m-minor{border:1.5px dashed var(--line);border-radius:12px;background:transparent;margin-top:6px}
+  .m-minor summary{padding:7px 12px;font-size:11px;color:var(--ink-dim);letter-spacing:.06em;cursor:pointer}
+  .m-minor .inner{padding:6px 10px 8px}
+  .m-compact .btn{font-size:11px !important;padding:6px 8px !important}
+
+  /* ══ v6.0 調色分頁 ══ */
+  .h2-sub{font-size:11px;color:var(--ink-dim);font-weight:400;margin-left:6px}
+  .gr-seg{display:flex;gap:4px;background:var(--panel-2);border-radius:12px;padding:3px}
+  .gr-seg button{flex:1;background:none;border:none;font-family:inherit;font-size:13px;color:var(--ink-dim);
+    padding:7px 0;border-radius:9px;cursor:pointer;position:relative}
+  .gr-seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(150,105,55,.18)}
+  .gr-seg button.mod::after,.gr-chan button.mod::after,.mobile-tabbar button.mod .ic::after{content:'';position:absolute;top:4px;right:6px;
+    width:5px;height:5px;border-radius:50%;background:var(--fuji-green)}
+  .mobile-tabbar button .ic{position:relative}
+  .mobile-tabbar button.mod .ic::after{top:-1px;right:-6px}
+  .gr-sub{display:none}
+  .gr-sub.on{display:block}
+  .g-row{display:grid;grid-template-columns:4.6em 1fr 2.8em;align-items:center;gap:8px;min-height:34px}
+  .g-name{font-size:12.5px;color:var(--ink-dim);user-select:none;-webkit-user-select:none;cursor:pointer;white-space:nowrap}
+  .g-row.mod .g-name{color:var(--ink)}
+  .g-val{font-family:var(--mono);font-size:12px;text-align:right;color:var(--ink-dim)}
+  .g-row.mod .g-val{color:var(--fuji-green)}
+  .gr-curve-wrap{display:flex;gap:10px;align-items:flex-start}
+  #curveCv{width:min(100%,250px);aspect-ratio:1;touch-action:none;border-radius:8px;cursor:crosshair;flex:0 1 auto}
+  #curveCv.del{opacity:.45}
+  .gr-chan{display:flex;flex-direction:column;gap:6px;flex:1;min-width:58px}
+  .gr-chan button{position:relative;font-family:inherit;font-size:12.5px;padding:7px 4px;border-radius:10px;
+    border:1.5px dashed var(--line);background:transparent;color:var(--ink-dim);cursor:pointer}
+  .gr-chan button.on{border-style:solid;border-color:var(--ink);color:var(--ink);background:var(--panel-2)}
+  .gr-chan .c-r.on{border-color:#d9534f;color:#d9534f}
+  .gr-chan .c-g.on{border-color:#4f9a5b;color:#4f9a5b}
+  .gr-chan .c-b.on{border-color:#4a78c2;color:#4a78c2}
+  .gr-chan .gr-ghost{border-style:solid;border-color:transparent;text-decoration:underline;font-size:11.5px}
+  .gr-quick{display:flex;gap:6px;align-items:center;margin-top:8px;font-size:12px;color:var(--ink-dim)}
+  .gr-quick button{font-family:inherit;font-size:12px;padding:5px 10px;border-radius:14px;border:1.5px dashed var(--line);
+    background:transparent;color:var(--ink);cursor:pointer}
+  .gr-dots{display:flex;justify-content:space-between;gap:4px;padding:2px 2px 8px}
+  .g-dot{width:30px;height:30px;border-radius:50%;border:3px solid var(--panel);box-shadow:0 0 0 1.5px var(--line);
+    cursor:pointer;position:relative;padding:0}
+  .g-dot.on{box-shadow:0 0 0 2.5px var(--ink);transform:scale(1.08)}
+  .g-dot.mod::after{content:'';position:absolute;bottom:-9px;left:50%;margin-left:-2.5px;width:5px;height:5px;border-radius:50%;background:var(--fuji-green)}
+  .g-band{font-size:12px;color:var(--ink-dim);margin:2px 0 4px}
+  .gr-cg-wrap{display:flex;gap:12px;align-items:center}
+  #wheelCv{width:min(58%,190px);aspect-ratio:1;touch-action:none;cursor:pointer;flex:0 0 auto}
+  .gr-zone{flex:1}
+  .gr-tip{font-size:11px;color:var(--ink-dim);margin-left:8px}
+  .g-row input[type=range]{height:6px}
+  .gpu-badge{font-family:var(--mono);font-size:10px;padding:2px 7px;border-radius:9px;margin-left:4px;
+    border:1px dashed var(--line);background:transparent;color:var(--ink-dim);cursor:pointer;vertical-align:middle}
+  /* 快捷鍵表 */
+  .kbd-table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+  .kbd-table td{padding:7px 4px;border-bottom:1px dashed var(--line);vertical-align:middle}
+  .kbd-table td:first-child{white-space:nowrap;width:46%}
+  kbd{font-family:var(--mono);font-size:11.5px;padding:1px 6px;border:1px solid var(--line);border-bottom-width:2px;
+    border-radius:5px;background:var(--panel-2);color:var(--ink)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand-chip">FILM LAB</div>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v6.3 Pro</span> <button id="gpuBadge" class="gpu-badge">CPU</button> <button id="kbdBtn" class="gpu-badge" title="鍵盤快捷鍵（按 ? 也可以）">⌨ 快捷鍵</button></h1>
+  <div class="sub">LOCAL · FRAMES · GALLERY · <a href="../" style="color:inherit">📱 手機版</a></div>
+</header>
+
+<div class="app">
+  <div class="stage">
+    <div class="drop" id="drop">
+      <div class="big">🎞️</div>
+      <b>拖曳照片到這裡（可一次多張）</b>，或點擊選擇檔案
+      <small>JPG / PNG / WEBP · 所有運算都在你的瀏覽器本地完成</small>
+    </div>
+    <div id="canvasWrap">
+      <div id="cvBox">
+        <canvas id="cv"></canvas>
+        <div class="orig-badge" id="origBadge">ORIGINAL</div>
+      </div>
+      <div class="stage-tools">
+        <button class="tool-btn" id="compareBtn">⇆ 對比模式</button>
+        <button class="tool-btn" id="galleryBtn">🎛 濾鏡總覽牆</button>
+      </div>
+      <div class="hint" id="hintText">按住照片或空白鍵＝看原圖 · ← → 換張 · 按 ? 看全部快捷鍵</div>
+      <div class="filmstrip" id="strip"></div>
+      <div class="strip-tools" id="stripTools" style="display:none">
+        <button id="ckAll">全選</button>
+        <button id="ckNone">全不選</button>
+        <span id="ckCount"></span>
+      </div>
+    </div>
+    <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" multiple>
+    <input type="file" id="lutInput" accept=".cube" multiple>
+  </div>
+
+  <aside class="panel">
+    <div class="tab-panel active" data-tab="film">
+    <div>
+      <h2>
+        Film Simulation
+        <button class="help" id="lutHelp" title="怎麼取得富士官方 LUT？">?</button>
+        <button class="mini-act" id="galleryBtn2">總覽牆</button>
+      </h2>
+      <div class="films" id="films"></div>
+    </div>
+    </div><div class="tab-panel" data-tab="crop">
+    <div>
+      <h2>構圖（裁切 / 旋轉）</h2>
+      <div class="ctrl-row">
+        <span>比例</span>
+        <select id="cropAspect">
+          <option value="orig">原始</option>
+          <option value="1:1">1:1 方形</option>
+          <option value="4:5">4:5（IG 直式）</option>
+          <option value="3:2">3:2 底片</option>
+          <option value="16:9">16:9</option>
+        </select>
+        <button class="tool-btn" id="rot90Btn" title="旋轉 90°">⟳ 90°</button>
+      </div>
+      <div class="slider-row">
+        <label>水平微調 <span id="v_cropAngle">0°</span></label>
+        <input type="range" id="s_cropAngle" min="-15" max="15" value="0" step="0.5">
+      </div>
+      <div class="note">構圖屬於單張照片，不會被「套用到其他照片」複製。</div>
+    </div>
+    </div><div class="tab-panel" data-tab="adjust">
+    <div class="pc-only">
+      <h2>基本調整 <button class="reset-link" data-reset="basic">重設</button></h2>
+      <div id="basicSliders"></div>
+      <div class="note">💡 想讓某張<b>完全不套濾鏡</b>：強度拉到 0，輸出時直接用原始檔（不重壓縮）。</div>
+    </div>
+
+    <div class="pc-only">
+      <h2>底片質感 <button class="reset-link" data-reset="film">重設</button></h2>
+      <div id="filmSliders"></div>
+    </div>
+    <div class="btn-row m-compact" style="margin-top:2px">
+      <button class="btn btn-second btn-mini" id="saveDefBtn" style="font-size:11px;padding:6px 8px">⭐ 存預設</button>
+      <button class="btn btn-ghost btn-mini" id="resetDefBtn" style="font-size:11px;padding:6px 8px">還原</button>
+    </div>
+    </div><div class="tab-panel" data-tab="grade">
+    <div class="pc-only"><h2>調色 <span class="h2-sub">Lightroom 式</span></h2></div>
+    <div class="gr-seg" id="grSeg">
+      <button data-sub="light" class="on">光線</button><button data-sub="curve">曲線</button><button data-sub="mix">混色</button><button data-sub="cg">分級</button><button data-sub="detail">細節</button>
+    </div>
+    <div class="gr-sub on" data-sub="light"><div id="grLight"></div></div>
+    <div class="gr-sub" data-sub="curve">
+      <div class="gr-curve-wrap">
+        <canvas id="curveCv" width="520" height="520"></canvas>
+        <div class="gr-chan" id="grChan">
+          <button data-ch="rgb" class="on">RGB</button><button data-ch="r" class="c-r">紅</button><button data-ch="g" class="c-g">綠</button><button data-ch="b" class="c-b">藍</button>
+          <button id="curveReset" class="gr-ghost">重設</button>
+        </div>
+      </div>
+      <div class="gr-quick"><span>快速：</span><button data-quick="fade">褪色</button><button data-quick="scurve">S 曲線</button><button data-quick="matte">霧面</button></div>
+      <div class="note">點空白處加點・拖曳調整・把點拖出框外刪除</div>
+    </div>
+    <div class="gr-sub" data-sub="mix">
+      <div class="gr-dots" id="grDots"></div>
+      <div id="grMix"></div>
+    </div>
+    <div class="gr-sub" data-sub="cg">
+      <div class="gr-cg-wrap">
+        <canvas id="wheelCv" width="360" height="360"></canvas>
+        <div class="gr-chan gr-zone" id="grZone"><button data-z="hi">亮部</button><button data-z="mid">中間調</button><button data-z="sh" class="on">陰影</button></div>
+      </div>
+      <div id="grCg"></div>
+    </div>
+    <div class="gr-sub" data-sub="detail"><div id="grDetail"></div></div>
+    <div class="btn-row m-compact"><button class="btn btn-ghost btn-mini" id="gradeResetAll" style="font-size:11px;padding:6px 8px">全部調色重設</button>
+      <span class="gr-tip">連點參數名稱兩下＝歸零</span></div>
+    </div><div class="tab-panel" data-tab="frame">
+    <div>
+      <h2>邊框與日期</h2>
+      <div class="ctrl-row">
+        <span>邊框</span>
+        <select id="frameSel">
+          <option value="none">無</option>
+          <option value="film35">35mm 負片框（橙字）</option>
+          <option value="slide">正片紙框（幻燈片）</option>
+          <option value="polaroid">拍立得白框</option>
+          <option value="white">白色細框</option>
+          <option value="black">黑色細框</option>
+        </select>
+      </div>
+      <div class="ctrl-row" id="frameTextRow" style="display:none">
+        <input type="text" id="frameText" placeholder="邊框文字（留空用預設字樣）">
+      </div>
+      <div class="ctrl-row" id="capStyleRow" style="display:none">
+        <select id="capFont">
+          <option value="hand">手寫風</option>
+          <option value="kai">楷體</option>
+          <option value="mono">打字機</option>
+          <option value="sans">黑體</option>
+          <option value="serif">襯線體</option>
+        </select>
+        <select id="capAlign">
+          <option value="center">置中</option>
+          <option value="left">靠左</option>
+          <option value="right">靠右</option>
+        </select>
+      </div>
+      <div class="ctrl-row" id="fontLoadRow" style="display:none">
+        <button class="tool-btn" id="loadFontBtn" style="flex:1">＋ 載入字型檔（.ttf / .otf）</button>
+      </div>
+      <div class="ctrl-row" id="frameNoRow" style="display:none">
+        <span>編號</span>
+        <select id="frameNoSel">
+          <option value="auto">自動張數</option>
+          <option value="off">不顯示</option>
+        </select>
+      </div>
+      <div class="ctrl-row" id="textColorRow" style="display:none">
+        <span>文字顏色</span>
+        <input type="color" id="textColor" style="flex:1;height:30px;background:#fdf6ea;border:1px solid var(--line);border-radius:6px;cursor:pointer">
+        <button class="tool-btn" id="textColorReset">預設</button>
+      </div>
+      <input type="file" id="fontInput" accept=".ttf,.otf,.woff,.woff2" style="display:none" multiple>
+      <div class="switch-row">
+        <input type="checkbox" id="dateOn"><label for="dateOn">日期戳章（復古橙色數字）</label>
+      </div>
+      <div class="ctrl-row" id="dateRow" style="display:none">
+        <input type="text" id="dateText" placeholder="留空＝自動用照片檔案日期">
+      </div>
+    </div>
+    <details class="m-minor">
+      <summary>套用 / 設定碼</summary>
+      <div class="inner">
+        <div class="btn-row" style="margin-bottom:6px">
+          <button class="btn btn-second btn-mini" id="applyChecked" disabled style="font-size:11px;padding:6px 8px">套用勾選 ☑</button>
+          <button class="btn btn-second btn-mini" id="applyAll" disabled style="font-size:11px;padding:6px 8px">套用全部</button>
+        </div>
+        <textarea id="codeBox" spellcheck="false" style="height:44px;font-size:10px"></textarea>
+        <div class="btn-row" style="margin-top:4px">
+          <button class="btn btn-second btn-mini" id="copyCode" style="font-size:11px;padding:6px 8px">複製</button>
+          <button class="btn btn-second btn-mini" id="applyCode" style="font-size:11px;padding:6px 8px">套用</button>
+        </div>
+      </div>
+    </details>
+    </div><div class="tab-panel" data-tab="export">
+    <div class="btns">
+      <div class="ctrl-row" style="margin-bottom:0">
+        <span>輸出畫質</span>
+        <select id="outQ">
+          <option value="png">PNG（完全無損，檔案大很多）</option>
+          <option value="0.98">JPEG 極高（建議）</option>
+          <option value="0.93" selected>JPEG 高</option>
+          <option value="0.85">JPEG 標準</option>
+        </select>
+      </div>
+      <div class="progress" id="progress"></div>
+      <div class="err" id="errBox"></div>
+      <button class="btn btn-primary" id="dlOne" disabled>💾 下載目前這張</button>
+      <button class="btn btn-second" id="shareOne" disabled>📤 分享 / 存到相簿</button>
+      <button class="btn btn-second" id="dlAll" disabled>全部輸出 → 打包 ZIP</button>
+      <button class="btn btn-ghost" id="addMore">加入更多照片</button>
+    </div>
+
+    <div class="privacy">
+      <b>📱 手機修圖：</b>開 <a href="../" style="color:var(--accent)">手機版</a>，設定碼兩邊通用。<br>
+      <b>隱私：</b>照片只在你的裝置上處理，不會上傳。
+    </div>
+    </div>
+  </aside>
+</div>
+
+
+<!-- 鍵盤快捷鍵（電腦版） -->
+<div class="modal-mask" id="kbdModal">
+  <div class="modal">
+    <h3>⌨ 鍵盤快捷鍵</h3>
+    <p style="font-size:12px;color:var(--ink-dim)">Mac 用 ⌘ 代替 Ctrl。游標在文字框裡時不會觸發。</p>
+    <table class="kbd-table">
+      <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>上一張／下一張</td></tr>
+      <tr><td>按住 <kbd>空白鍵</kbd> 或 <kbd>\</kbd></td><td>看原圖，放開回成品</td></tr>
+      <tr><td><kbd>C</kbd></td><td>對比模式（拖白線比較）</td></tr>
+      <tr><td><kbd>G</kbd></td><td>濾鏡總覽牆</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td><td>加入照片</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>下載目前這張</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></td><td>全部輸出成 ZIP</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd></td><td>複製這張的設定碼（手機版也能貼）</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd></td><td>把剪貼簿的設定碼套到這張</td></tr>
+      <tr><td><kbd>?</kbd></td><td>打開這張表</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>關閉視窗</td></tr>
+    </table>
+    <button class="btn btn-ghost btn-mini" id="kbdClose" style="margin-top:12px;width:100%">關閉</button>
+  </div>
+</div>
+
+<!-- LUT 教學 -->
+<div class="modal-mask" id="modal">
+  <div class="modal">
+    <h3>🎨 用富士官方 LUT，讓照片變成「真的富士色」</h3>
+    <p>富士免費開放了旗下底片模擬的官方 .cube LUT。載入後會出現在 Film Simulation 清單裡，跟內建預設一樣直接點選使用。</p>
+    <div class="step"><b>Step 1</b>　到富士官網下載 .cube 檔<br>
+      <a href="https://fujifilm-x.com/global/support/download/lut/" target="_blank" rel="noopener">→ Fujifilm 官方 LUT 下載頁</a></div>
+    <div class="step"><b>Step 2</b>　解壓縮後，把 .cube 檔<b>全選拖進本頁面</b>，或點下方按鈕一次選多個</div>
+    <div class="step"><b>Step 3</b>　完成！清單會多出每一支 LUT，直接點就套用</div>
+    <p style="font-size:12px;color:var(--ink-dim)">💡 系統會自動判斷是 F-Log2 專用 LUT 還是一般 LUT。</p>
+    <button class="btn btn-primary" id="modalLoadLut">選擇 .cube 檔案</button>
+    <button class="btn btn-ghost btn-mini" id="modalClose" style="margin-top:8px;width:100%">關閉</button>
+  </div>
+</div>
+
+<!-- 濾鏡總覽牆 -->
+<div class="modal-mask" id="galleryModal">
+  <div class="modal wide">
+    <h3>🎛 濾鏡總覽牆 — 點選喜歡的直接套用</h3>
+    <div class="gallery" id="galleryGrid"></div>
+    <button class="btn btn-ghost btn-mini" id="galleryClose" style="margin-top:14px;width:100%">關閉</button>
+  </div>
+</div>
+
+<script>
+/* ════════════════════════════════════════
+   FILM LAB v6.3 電腦版 /pro/（調色引擎在 ../engine.js，與手機版共用）
+   新增：日期戳章(7段顯示) / 漏光(種子隨機) /
+   底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
+════════════════════════════════════════ */
+
+
+/* ── 狀態 ── */
+let photos = [];   // {file,img,name,url,checked,seed,settings}
+let currentIdx = -1;
+let previewOriginal = null;      // 裁切後的原圖 ImageData（預覽尺寸）
+let previewOriginalCanvas = null;
+let compareOn = false, splitRatio = 0.5;
+
+const $ = id=>document.getElementById(id);
+const cv=$('cv'), ctx=cv.getContext('2d',{willReadFrequently:true});
+const drop=$('drop'), wrap=$('canvasWrap'), strip=$('strip'), stripTools=$('stripTools');
+const fileInput=$('fileInput'), lutInput=$('lutInput');
+const origBadge=$('origBadge'), dlOne=$('dlOne'), dlAll=$('dlAll');
+const progressEl=$('progress'), errBox=$('errBox');
+
+/* 拖曳滑桿/曲線/色輪時先用半解析度預覽，停手 0.2 秒後補完整畫質 */
+let previewLowCanvas=null, previewLow=null, interacting=false, _settleT=0;
+function markInteract(){
+  interacting=true; clearTimeout(_settleT);
+  _settleT=setTimeout(()=>{ interacting=false; queueRender(); },200);
+}
+function buildLowPreview(){
+  if(!previewOriginalCanvas){ previewLowCanvas=previewLow=null; return; }
+  const W=previewOriginalCanvas.width, H=previewOriginalCanvas.height;
+  if(Math.max(W,H)<800){ previewLowCanvas=previewLow=null; return; }
+  const lw=Math.max(2,Math.round(W/2)), lh=Math.max(2,Math.round(H/2));
+  const c=document.createElement('canvas'); c.width=lw; c.height=lh;
+  const x=c.getContext('2d',{willReadFrequently:true}); x.imageSmoothingEnabled=true; x.imageSmoothingQuality='high';
+  x.drawImage(previewOriginalCanvas,0,0,lw,lh);
+  previewLowCanvas=c; previewLow=x.getImageData(0,0,lw,lh);
+}
+function gpuBadge(){
+  const el=document.getElementById('gpuBadge'); if(!el) return;
+  el.textContent=GPU.ok?'⚡ GPU':'CPU';
+  el.title=GPU.ok?'預覽使用 GPU 加速（點一下切換）':'預覽使用 CPU（點一下嘗試開啟 GPU）';
+}
+/* 引擎停用 GPU 時通知這裡：更新標示；context 掉了就重畫一次（改走 CPU） */
+FL_HOOKS.gpuLost=ctxLost=>{ gpuBadge(); if(ctxLost) queueRender(); };
+
+
+let panelSettings = makeSettings('okinawa');
+
+function cur(){ return currentIdx>=0 ? photos[currentIdx] : null; }
+function curSettings(){ return cur() ? cur().settings : panelSettings; }
+
+/* ── 滑桿 UI ── */
+const sliderEls = {};
+function buildSliders(defs, containerId){
+  const box=$(containerId);
+  defs.forEach(s=>{
+    const row=document.createElement('div');
+    row.className='slider-row';
+    row.innerHTML=`<label>${s.name}${s.dice?'<button class="dice" title="換一種漏光樣式">🎲</button>':''} <span id="v_${s.id}">${s.def}${s.unit||''}</span></label>
+      <input type="range" id="s_${s.id}" min="${s.min}" max="${s.max}" value="${s.def}">`;
+    box.appendChild(row);
+    const el=row.querySelector('input');
+    sliderEls[s.id]={el,unit:s.unit||''};
+    const onSliderChange=()=>{
+      $('v_'+s.id).textContent=el.value+(s.unit||'');
+      curSettings().opts[s.id]=+el.value;
+      queueRender(); updateCode(); updateStripBadges(); updateTopBar();
+    };
+    el.addEventListener('input', onSliderChange);
+    el.addEventListener('change', onSliderChange);
+    const dice=row.querySelector('.dice');
+    if(dice)dice.onclick=()=>{
+      const p=cur(); if(!p)return;
+      p.seed=(Math.random()*1e9)|0;
+      queueRender();
+    };
+  });
+}
+buildSliders(BASIC,'basicSliders');
+buildSliders(FILM,'filmSliders');
+
+function setSliderUI(id,val){
+  const s=sliderEls[id]; if(!s)return;
+  s.el.value=val; $('v_'+id).textContent=val+s.unit;
+}
+function loadSettingsToPanel(st){
+  Object.keys(sliderEls).forEach(k=>setSliderUI(k, st.opts[k]));
+  document.querySelectorAll('.film').forEach(f=>f.classList.toggle('active', f.dataset.id===st.filmId));
+  $('cropAspect').value=st.crop.aspect;
+  $('s_cropAngle').value=st.crop.angle;
+  $('v_cropAngle').textContent=st.crop.angle+'°';
+  $('frameSel').value=st.deco.frame;
+  $('frameText').value=st.deco.frameText||'';
+  $('capFont').value=CAP_FONTS[st.deco.capFont]?(st.deco.capFont||'hand'):'hand';
+  $('capAlign').value=st.deco.capAlign||'center';
+  $('frameNoSel').value=st.deco.frameNo||'auto';
+  syncFrameTextRow();
+  $('dateOn').checked=st.deco.dateOn;
+  $('dateText').value=st.deco.dateText;
+  $('dateRow').style.display=st.deco.dateOn?'flex':'none';
+  updateCode();
+  if(window.__syncMobileAdjust)window.__syncMobileAdjust();
+  if(window.__syncGrade)window.__syncGrade();
+}
+
+document.querySelectorAll('.reset-link').forEach(btn=>{
+  btn.onclick=()=>{
+    const st=curSettings();
+    const f=findFilm(st.filmId)||PRESETS[0];
+    const defs = btn.dataset.reset==='basic'?BASIC:FILM;
+    defs.forEach(s=>{
+      const v = (s.id!=='strength' && f.sliders && f.sliders[s.id]!==undefined) ? f.sliders[s.id] : s.def;
+      st.opts[s.id]=v; setSliderUI(s.id,v);
+    });
+    queueRender(); updateCode(); updateStripBadges();
+  };
+});
+
+/* ── 構圖控制 ── */
+$('cropAspect').addEventListener('change',()=>{
+  curSettings().crop.aspect=$('cropAspect').value;
+  refreshCurrentSource(); queueRender();
+});
+$('s_cropAngle').addEventListener('input',()=>{
+  const v=+$('s_cropAngle').value;
+  $('v_cropAngle').textContent=v+'°';
+  curSettings().crop.angle=v;
+  refreshCurrentSource(); queueRender();
+});
+$('rot90Btn').onclick=()=>{
+  const c=curSettings().crop;
+  c.rot90=(c.rot90+1)%4;
+  refreshCurrentSource(); queueRender();
+};
+
+/* ── 邊框與日期 ── */
+const FRAME_DEF_COLORS={film35:'#ff8c1a',slide:'#6b6458',polaroid:'#4a463f'};
+function refreshColorInput(){
+  const st=curSettings();
+  const def=FRAME_DEF_COLORS[st.deco.frame]||'#ffffff';
+  $('textColor').value=(st.deco.textColor||def);
+}
+function syncFrameTextRow(){
+  const t=$('frameSel').value;
+  const show=['film35','slide','polaroid'].includes(t);
+  $('frameTextRow').style.display=show?'flex':'none';
+  $('capStyleRow').style.display=['polaroid','slide'].includes(t)?'flex':'none';
+  $('fontLoadRow').style.display=['polaroid','slide'].includes(t)?'flex':'none';
+  $('frameNoRow').style.display=['film35','slide'].includes(t)?'flex':'none';
+  $('textColorRow').style.display=show?'flex':'none';
+  refreshColorInput();
+  $('frameText').placeholder = t==='polaroid' ? '拍立得手寫字（留空＝不寫字）'
+    : t==='slide' ? '紙框印字（留空＝FUJICHROME PROVIA 100F）'
+    : '底片邊字樣（留空＝FUJICOLOR SUPERIA X-TRA 400）';
+}
+$('frameSel').addEventListener('change',()=>{
+  curSettings().deco.frame=$('frameSel').value;
+  syncFrameTextRow();
+  queueRender(); updateCode();
+});
+$('frameText').addEventListener('input',()=>{
+  curSettings().deco.frameText=$('frameText').value;
+  queueRender(); updateCode();
+});
+$('capFont').addEventListener('change',()=>{
+  curSettings().deco.capFont=$('capFont').value;
+  queueRender(); updateCode();
+});
+$('capAlign').addEventListener('change',()=>{
+  curSettings().deco.capAlign=$('capAlign').value;
+  queueRender(); updateCode();
+});
+$('frameNoSel').addEventListener('change',()=>{
+  curSettings().deco.frameNo=$('frameNoSel').value;
+  queueRender(); updateCode();
+});
+$('textColor').addEventListener('input',()=>{
+  curSettings().deco.textColor=$('textColor').value;
+  queueRender(); updateCode();
+});
+$('textColorReset').onclick=()=>{
+  curSettings().deco.textColor='';
+  refreshColorInput();
+  queueRender(); updateCode();
+};
+/* ── 自訂字型（FontFace API）：載入 .ttf/.otf，僅存在本次工作階段 ── */
+let userFontCount=0;
+$('loadFontBtn').onclick=()=>$('fontInput').click();
+$('fontInput').addEventListener('change',async e=>{
+  const files=[...e.target.files]; $('fontInput').value='';
+  for(const f of files){
+    try{
+      const buf=await f.arrayBuffer();
+      const famName='UserFont_'+(++userFontCount);
+      const face=new FontFace(famName,buf);
+      await face.load();
+      document.fonts.add(face);
+      const key='u_'+userFontCount;
+      CAP_FONTS[key]=`"${famName}","Noto Sans TC",sans-serif`;
+      const label=f.name.replace(/\.(ttf|otf|woff2?)$/i,'');
+      const opt=document.createElement('option');
+      opt.value=key; opt.textContent='🖋 '+label;
+      $('capFont').appendChild(opt);
+      $('capFont').value=key;
+      curSettings().deco.capFont=key;
+      flashProgress(`字型「${label}」已載入 ✔`);
+    }catch(err){
+      showErr('字型載入失敗：'+f.name+'（'+err.message+'）');
+    }
+  }
+  queueRender(); updateCode();
+});
+$('dateOn').addEventListener('change',()=>{
+  curSettings().deco.dateOn=$('dateOn').checked;
+  $('dateRow').style.display=$('dateOn').checked?'flex':'none';
+  queueRender(); updateCode();
+});
+$('dateText').addEventListener('input',()=>{
+  curSettings().deco.dateText=$('dateText').value;
+  queueRender(); updateCode();
+});
+
+/* ── Film 卡片 ── */
+function selectFilm(id){
+  const f=findFilm(id); if(!f)return;
+  const st=curSettings();
+  st.filmId=f.id;
+  [...BASIC,...FILM].forEach(s=>{
+    if(s.id==='strength')return;
+    const v = f.sliders && f.sliders[s.id]!==undefined ? f.sliders[s.id] : s.def;
+    st.opts[s.id]=v; setSliderUI(s.id,v);
+  });
+  const ov=FILM_OVERRIDES[f.id];
+  if(ov){
+    [...BASIC,...FILM].forEach(s=>{
+      if(ov[s.id]!==undefined){ st.opts[s.id]=+ov[s.id]; setSliderUI(s.id,+ov[s.id]); }
+    });
+  }
+  loadSettingsToPanel(st);
+  queueRender(); updateStripBadges(); updateTopBar();
+}
+function renderFilms(){
+  const box=$('films');
+  box.innerHTML='';
+
+  /* 依目前分類過濾要顯示的 LUT */
+  const visibleLuts = currentLutCategory
+    ? LUTS.filter(l => l.category === currentLutCategory)
+    : LUTS;
+  const list = [...PRESETS, ...visibleLuts];
+
+  /* 分類選擇器 */
+  if(LUT_CATEGORIES.length){
+    const catBar=document.createElement('div');
+    catBar.className='lut-cat-bar';
+    catBar.style.cssText='grid-column:span 2;display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;-webkit-overflow-scrolling:touch;scrollbar-width:none';
+    LUT_CATEGORIES.forEach(cat=>{
+      const b=document.createElement('button');
+      b.className='lut-cat-btn'+(cat.name===currentLutCategory?' active':'');
+      b.textContent=cat.name;
+      b.style.cssText='flex:0 0 auto;padding:5px 12px;border-radius:14px;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);font-family:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap;';
+      if(cat.name===currentLutCategory){
+        b.style.background='var(--fuji-green)';
+        b.style.color='#fff';
+        b.style.borderColor='var(--fuji-green)';
+      }
+      b.onclick=()=>{ currentLutCategory=cat.name; renderFilms(); };
+      catBar.appendChild(b);
+    });
+    box.appendChild(catBar);
+  }
+
+  list.forEach(f=>{
+    const b=document.createElement('button');
+    b.className='film'+(f.id===curSettings().filmId?' active':'');
+    b.dataset.id=f.id;
+    b.innerHTML=`<div class="stripe" style="background:${f.stripe}"></div>
+      <div class="body" style="--film-color:${f.stripe}"></div>
+      <div class="name">${f.name}</div>
+      <div class="desc">${f.desc||'官方 LUT'}</div>
+      ${f.type==='lut'?`<span class="lut-badge">LUT</span><button class="rm-lut" title="移除這支 LUT">✕</button>`:''}`;
+    b.onclick=(e)=>{
+      if(e.target.classList.contains('rm-lut')){
+        if(confirm(`移除 LUT「${f.name}」？`)) removeLUT(f.id);
+        return;
+      }
+      selectFilm(f.id);
+    };
+    box.appendChild(b);
+  });
+  const add=document.createElement('button');
+  add.className='lut-add';
+  add.innerHTML=`<span class="plus">＋</span>加入自訂<small>.cube 檔</small>`;
+  add.onclick=()=>lutInput.click();
+  box.appendChild(add);
+}
+
+/* ── LUT 載入 ── */
+$('lutHelp').onclick=()=>$('modal').classList.add('on');
+$('modalClose').onclick=()=>$('modal').classList.remove('on');
+$('modalLoadLut').onclick=()=>{ $('modal').classList.remove('on'); lutInput.click(); };
+$('modal').onclick=e=>{ if(e.target.id==='modal')$('modal').classList.remove('on'); };
+
+lutInput.addEventListener('change',e=>{
+  const files=[...e.target.files]; lutInput.value='';
+  if(!files.length)return;
+  let done=0, ok=0, fail=[], firstNewId=null;
+  files.forEach(f=>{
+    const reader=new FileReader();
+    reader.onload=()=>{
+      try{
+        const parsed=parseCube(reader.result);
+        const name=f.name.replace(/\.cube$/i,'');
+        let uniqName=name, n=2;
+        while(LUTS.find(l=>l.name===uniqName)){uniqName=`${name} (${n++})`;}
+        const mode=detectLutMode(parsed);
+        const id='lut_'+Date.now()+'_'+Math.random().toString(36).slice(2,7);
+        LUTS.push({
+          type:'lut', id, name:uniqName, desc: mode==='flog2'?'F-Log2 官方 LUT':'一般 LUT',
+          stripe:'#8b6fc9', data:parsed.data, size:parsed.size, mode,
+          sliders:{ grain:20, vig:10 }
+        });
+        if(!firstNewId)firstNewId=id;
+        ok++;
+      }catch(err){ fail.push(f.name+'：'+err.message); }
+      done++;
+      if(done===files.length){
+        renderFilms();
+        if(firstNewId) selectFilm(firstNewId);
+        let msg=`已載入 ${ok} 支 LUT ✔`;
+        if(fail.length) msg+=`（${fail.length} 支失敗）`;
+        flashProgress(msg);
+        if(fail.length) console.warn('LUT 載入失敗：',fail);
+      }
+    };
+    reader.readAsText(f);
+  });
+});
+
+function removeLUT(id){
+  const idx=LUTS.findIndex(l=>l.id===id);
+  if(idx<0)return;
+  LUTS.splice(idx,1);
+  photos.forEach(p=>{ if(p.settings.filmId===id) p.settings.filmId='okinawa'; });
+  if(curSettings().filmId===id){
+    curSettings().filmId='okinawa';
+    loadSettingsToPanel(curSettings());
+  }
+  renderFilms(); queueRender(); updateStripBadges();
+}
+
+function refreshCurrentSource(){
+  const p=cur(); if(!p)return;
+  previewOriginalCanvas=prepareSource(p,previewMaxSide());
+  const c=previewOriginalCanvas.getContext('2d');
+  previewOriginal=c.getImageData(0,0,previewOriginalCanvas.width,previewOriginalCanvas.height);
+  buildLowPreview();
+}
+
+/* ── 照片管理 ── */
+drop.onclick=()=>fileInput.click();
+$('addMore').onclick=()=>fileInput.click();
+['dragover','dragenter'].forEach(ev=>document.body.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(ev=>document.body.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
+document.body.addEventListener('drop',e=>{
+  const files=[...e.dataTransfer.files];
+  const cubes=files.filter(f=>/\.cube$/i.test(f.name));
+  const imgs=files.filter(f=>/^image\/(jpeg|png|webp)/.test(f.type));
+  if(cubes.length){
+    const dt=new DataTransfer();
+    cubes.forEach(cb=>dt.items.add(cb));
+    lutInput.files=dt.files;
+    lutInput.dispatchEvent(new Event('change'));
+  }
+  if(imgs.length) addFiles(imgs);
+});
+fileInput.addEventListener('change',e=>{addFiles(e.target.files);fileInput.value='';});
+
+function addFiles(fileList){
+  const files=[...fileList].filter(f=>/^image\/(jpeg|png|webp)/.test(f.type));
+  if(!files.length)return;
+  let loaded=0;
+  files.forEach(f=>{
+    const url=URL.createObjectURL(f);
+    const img=new Image();
+    img.onload=()=>{
+      const st=JSON.parse(JSON.stringify(curSettings()));
+      st.crop=defaultCrop();   // 構圖不繼承
+      photos.push({file:f,img,name:f.name,url,checked:false,seed:(Math.random()*1e9)|0,settings:st});
+      loaded++;
+      if(loaded===files.length){
+        rebuildStrip();
+        if(currentIdx===-1)selectPhoto(0);
+      }
+    };
+    img.src=url;
+  });
+}
+
+function stColor(st){
+  if(st.opts.strength===0)return '#555';
+  const f=findFilm(st.filmId);
+  return f?f.stripe:'#555';
+}
+function stLabel(st){
+  if(st.opts.strength===0)return '原圖';
+  const f=findFilm(st.filmId);
+  return f?f.name:'—';
+}
+function rebuildStrip(){
+  strip.innerHTML='';
+  photos.forEach((p,i)=>{
+    const t=document.createElement('div');
+    t.className='thumb'+(i===currentIdx?' active':'');
+    t.innerHTML=`<img src="${p.url}">
+      <input type="checkbox" class="ck" ${p.checked?'checked':''} title="勾選以批次套用">
+      <button class="rm" title="移除">✕</button>
+      <div class="tag" style="border-bottom:3px solid ${stColor(p.settings)}">${stLabel(p.settings)}</div>`;
+    t.querySelector('img').onclick=()=>selectPhoto(i);
+    t.querySelector('.ck').onchange=e=>{p.checked=e.target.checked;updateCkCount();};
+    t.querySelector('.rm').onclick=e=>{e.stopPropagation();removePhoto(i);};
+    strip.appendChild(t);
+  });
+  const add=document.createElement('button');
+  add.className='thumb-add';add.textContent='＋';
+  add.onclick=()=>fileInput.click();
+  strip.appendChild(add);
+  const has=photos.length>0;
+  strip.style.display=has?'block':'none';
+  stripTools.style.display=has?'flex':'none';
+  dlAll.disabled=!has;
+  if($('shareOne'))$('shareOne').disabled=!has;
+  $('applyChecked').disabled=!has;
+  $('applyAll').disabled=!has;
+  dlAll.textContent=`全部輸出 → 打包 ZIP（${photos.length} 張）`;
+  updateCkCount();
+}
+function updateStripBadges(){
+  document.querySelectorAll('.thumb .tag').forEach((tag,i)=>{
+    if(!photos[i])return;
+    tag.textContent=stLabel(photos[i].settings);
+    tag.style.borderBottom=`3px solid ${stColor(photos[i].settings)}`;
+  });
+}
+function updateCkCount(){
+  const n=photos.filter(p=>p.checked).length;
+  $('ckCount').textContent=n?`已勾選 ${n} 張`:'';
+}
+$('ckAll').onclick=()=>{photos.forEach(p=>p.checked=true);rebuildStrip();};
+$('ckNone').onclick=()=>{photos.forEach(p=>p.checked=false);rebuildStrip();};
+
+function removePhoto(i){
+  URL.revokeObjectURL(photos[i].url);
+  photos.splice(i,1);
+  if(!photos.length){currentIdx=-1;wrap.style.display='none';drop.style.display='block';dlOne.disabled=true;if($('shareOne'))$('shareOne').disabled=true;rebuildStrip();return;}
+  if(currentIdx>=photos.length)currentIdx=photos.length-1;
+  selectPhoto(Math.min(currentIdx,photos.length-1));
+}
+function selectPhoto(i){
+  currentIdx=i;
+  refreshCurrentSource();
+  drop.style.display='none';wrap.style.display='block';dlOne.disabled=false;if($('shareOne'))$('shareOne').disabled=false;
+  loadSettingsToPanel(photos[i].settings);
+  rebuildStrip();render();updateTopBar();
+}
+
+/* ── 套用到勾選 / 全部（不含構圖） ── */
+function copyLook(src){
+  return { filmId:src.filmId,
+           grade:JSON.parse(JSON.stringify(G(src))),
+           opts:JSON.parse(JSON.stringify(src.opts)),
+           deco:JSON.parse(JSON.stringify(src.deco)) };
+}
+$('applyChecked').onclick=()=>{
+  const look=copyLook(curSettings());
+  let n=0;
+  photos.forEach((p,i)=>{
+    if(p.checked && i!==currentIdx){
+      Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco)),grade:JSON.parse(JSON.stringify(look.grade))});
+      n++;
+    }
+  });
+  updateStripBadges();
+  flashProgress(n?`已套用到 ${n} 張勾選照片 ✔`:'沒有勾選其他照片');
+};
+$('applyAll').onclick=()=>{
+  const look=copyLook(curSettings());
+  photos.forEach((p,i)=>{
+    if(i!==currentIdx)Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco)),grade:JSON.parse(JSON.stringify(look.grade))});
+  });
+  updateStripBadges();
+  flashProgress('已套用到全部照片 ✔');
+};
+function flashProgress(msg){
+  progressEl.textContent=msg;progressEl.style.display='block';
+  setTimeout(()=>{progressEl.style.display='none';},2500);
+}
+
+/* ── 預覽（含對比模式） ── */
+let renderQueued=false;
+function queueRender(){
+  if(renderQueued)return;
+  renderQueued=true;
+  requestAnimationFrame(()=>{renderQueued=false;render();});
+}
+function render(){
+  const p=cur(); if(!p||!previewOriginal)return;
+  const low=!!(interacting && previewLowCanvas);
+  let out;
+  GRADE_FAST=low;
+  const meta={photo:p,frameNo:currentIdx+1};
+  try{
+    out=low ? pipeline(previewLow,p.settings,p.seed,!compareOn,previewLowCanvas,meta)
+            : pipeline(previewOriginal,p.settings,p.seed,!compareOn,previewOriginalCanvas,meta);
+  }finally{ GRADE_FAST=false; }
+  const sx=low ? previewOriginalCanvas.width/previewLowCanvas.width : 1;
+  const sy=low ? previewOriginalCanvas.height/previewLowCanvas.height : 1;
+  cv.width=Math.round(out.width*sx);cv.height=Math.round(out.height*sy);
+  if(low){ ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality='low'; }
+  ctx.drawImage(out,0,0,cv.width,cv.height);
+  if(compareOn){
+    const sx=Math.round(cv.width*splitRatio);
+    if(sx>0)ctx.drawImage(previewOriginalCanvas,0,0,sx,cv.height,0,0,sx,cv.height);
+    ctx.save();
+    ctx.strokeStyle='#fff';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(sx,0);ctx.lineTo(sx,cv.height);ctx.stroke();
+    ctx.fillStyle='#fff';
+    ctx.beginPath();ctx.arc(sx,cv.height/2,12,0,7);ctx.fill();
+    ctx.fillStyle='#111';ctx.font='bold 12px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('⇆',sx,cv.height/2);
+    ctx.restore();
+  }
+  if(window.__gradeAfterRender)window.__gradeAfterRender();
+}
+
+/* 對比模式 */
+$('compareBtn').onclick=()=>{
+  compareOn=!compareOn;
+  $('compareBtn').classList.toggle('on',compareOn);
+  $('hintText').textContent=compareOn
+    ?'拖動白線比較｜左＝原圖・右＝成品（對比模式下暫不顯示邊框）'
+    :'按住照片或空白鍵＝看原圖 · ← → 換張 · 按 ? 看全部快捷鍵';
+  render();
+};
+let draggingSplit=false;
+cv.addEventListener('pointerdown',e=>{
+  if(compareOn){
+    draggingSplit=true;
+    moveSplit(e);
+  }else{
+    e.preventDefault();showOriginal(true);
+  }
+});
+window.addEventListener('pointermove',e=>{ if(draggingSplit)moveSplit(e); });
+window.addEventListener('pointerup',()=>{ draggingSplit=false; if(!compareOn)showOriginal(false); });
+cv.addEventListener('pointerleave',()=>{ if(!compareOn)showOriginal(false); });
+function moveSplit(e){
+  const rect=cv.getBoundingClientRect();
+  splitRatio=Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width));
+  render();
+}
+function showOriginal(on){
+  if(!previewOriginalCanvas)return;
+  if(on){
+    cv.width=previewOriginalCanvas.width;cv.height=previewOriginalCanvas.height;
+    ctx.drawImage(previewOriginalCanvas,0,0);
+    origBadge.style.display='block';
+  }
+  else{render();origBadge.style.display='none';}
+}
+
+/* ── 濾鏡總覽牆 ── */
+$('galleryBtn').onclick=openGallery;
+$('galleryBtn2').onclick=openGallery;
+$('galleryClose').onclick=()=>$('galleryModal').classList.remove('on');
+$('galleryModal').onclick=e=>{ if(e.target.id==='galleryModal')$('galleryModal').classList.remove('on'); };
+async function openGallery(){
+  const p=cur();
+  if(!p){alert('請先加入照片');return;}
+  $('galleryModal').classList.add('on');
+  const grid=$('galleryGrid');
+  grid.innerHTML='<div style="color:var(--ink-dim);font-size:12px">生成中…</div>';
+  await new Promise(r=>setTimeout(r,30));
+  /* 小尺寸來源 */
+  const smallSrc=prepareSource(p,300);
+  const srcData=smallSrc.getContext('2d').getImageData(0,0,smallSrc.width,smallSrc.height);
+  grid.innerHTML='';
+  for(const f of allFilms()){
+    const st=makeSettings(f.id);
+    const out=pipeline(srcData,st,p.seed,false);
+    const item=document.createElement('div');
+    item.className='g-item';
+    const cnv=document.createElement('canvas');
+    cnv.width=out.width;cnv.height=out.height;
+    cnv.getContext('2d').drawImage(out,0,0);
+    item.appendChild(cnv);
+    const nm=document.createElement('div');
+    nm.className='g-name';nm.textContent=f.name;
+    item.appendChild(nm);
+    item.onclick=()=>{
+      selectFilm(f.id);
+      $('galleryModal').classList.remove('on');
+    };
+    grid.appendChild(item);
+    await new Promise(r=>setTimeout(r,10));   // 讓 UI 保持流暢
+  }
+}
+
+/* ── 設定碼 ── */
+const codeBox=$('codeBox');
+function updateCode(){
+  codeBox.value=settingsToCode(curSettings());
+}
+$('copyCode').onclick=()=>{
+  codeBox.select();
+  try{navigator.clipboard.writeText(codeBox.value);}catch(e){document.execCommand('copy');}
+};
+$('applyCode').onclick=()=>{
+  try{
+    const st=curSettings();
+    applyCodeToSettings(st,codeBox.value);
+    loadSettingsToPanel(st);queueRender();updateStripBadges();
+  }catch(e){alert('設定碼格式錯誤');}
+};
+updateCode();
+
+/* ── 輸出 ── */
+function outFormat(){
+  const v=($('outQ')&&$('outQ').value)||'0.93';
+  return v==='png' ? {type:'image/png', q:undefined, ext:'.png'} : {type:'image/jpeg', q:parseFloat(v), ext:'.jpg'};
+}
+function canvasToBlob(canvas){
+  const f=outFormat();
+  return new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(new Error('影像編碼失敗')), f.type, f.q));
+}
+function triggerDownload(blob,filename){
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url;a.download=filename;a.style.display='none';
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(url);},15000);
+}
+function showErr(msg){errBox.textContent=msg;errBox.style.display='block';setTimeout(()=>errBox.style.display='none',9000);}
+function outName(photo,i){
+  const st=photo.settings;
+  const f=findFilm(st.filmId);
+  const tag=st.opts.strength===0?'original':(f?f.id:'x');
+  return `filmlab_${tag}_${String(i+1).padStart(2,'0')}_${photo.name.replace(/\.[^.]+$/,'')}${outFormat().ext}`;
+}
+
+dlOne.onclick=async()=>{
+  if(currentIdx<0)return;
+  dlOne.disabled=true;dlOne.textContent='處理中…';
+  try{
+    await new Promise(r=>setTimeout(r,30));
+    const p=photos[currentIdx];
+    if(isNoOp(p.settings)){ triggerDownload(p.file,p.name); }
+    else{ triggerDownload(await canvasToBlob(renderFullCanvas(p,photos.indexOf(p)+1)),outName(p,currentIdx)); }
+  }catch(err){showErr('下載失敗：'+err.message);}
+  dlOne.textContent='💾 下載目前這張';dlOne.disabled=false;
+};
+
+/* ── 分享（iOS 上可存到相簿） ── */
+const shareOne=$('shareOne');
+shareOne.onclick=async()=>{
+  if(currentIdx<0)return;
+  shareOne.disabled=true;shareOne.textContent='處理中…';
+  try{
+    await new Promise(r=>setTimeout(r,30));
+    const p=photos[currentIdx];
+    const blob = isNoOp(p.settings) ? p.file : await canvasToBlob(renderFullCanvas(p,photos.indexOf(p)+1));
+    const name = isNoOp(p.settings) ? p.name : outName(p,currentIdx);
+    const file = new File([blob], name, {type: blob.type||'image/jpeg'});
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      await navigator.share({files:[file], title:'FILM LAB'});
+    }else{
+      triggerDownload(blob, name);
+      flashProgress('這個瀏覽器不支援直接分享，已改為下載');
+    }
+  }catch(err){
+    if(err.name!=='AbortError') showErr('分享失敗：'+err.message);
+  }
+  shareOne.textContent='📤 分享 / 存到相簿';shareOne.disabled=false;
+};
+dlAll.onclick=async()=>{
+  if(!photos.length)return;
+  dlAll.disabled=true;dlOne.disabled=true;
+  progressEl.style.display='block';
+  try{
+    if(typeof JSZip==='undefined'){
+      showErr('ZIP 元件未載入（可能無網路），改為逐張下載');
+      for(let i=0;i<photos.length;i++){
+        progressEl.textContent=`處理中 ${i+1}/${photos.length}…`;
+        await new Promise(r=>setTimeout(r,60));
+        const p=photos[i];
+        if(isNoOp(p.settings)){triggerDownload(p.file,p.name);}
+        else{triggerDownload(await canvasToBlob(renderFullCanvas(p,photos.indexOf(p)+1)),outName(p,i));}
+        await new Promise(r=>setTimeout(r,400));
+      }
+    }else{
+      const zip=new JSZip();
+      for(let i=0;i<photos.length;i++){
+        progressEl.textContent=`處理中 ${i+1}/${photos.length}…`;
+        await new Promise(r=>setTimeout(r,20));
+        const p=photos[i];
+        if(isNoOp(p.settings)){
+          const ext=(p.name.match(/\.[^.]+$/)||['.jpg'])[0];
+          zip.file(`filmlab_original_${String(i+1).padStart(2,'0')}_${p.name.replace(/\.[^.]+$/,'')}${ext}`, p.file);
+        }else{
+          zip.file(outName(p,i), await canvasToBlob(renderFullCanvas(p,photos.indexOf(p)+1)));
+        }
+      }
+      progressEl.textContent='打包 ZIP 中…';
+      const zipBlob=await zip.generateAsync({type:'blob'},m=>{
+        progressEl.textContent=`打包 ZIP 中… ${m.percent.toFixed(0)}%`;
+      });
+      triggerDownload(zipBlob,`filmlab_${photos.length}photos.zip`);
+      flashProgress('ZIP 已開始下載 ✔');
+    }
+  }catch(err){
+    showErr('批次輸出失敗：'+err.message);
+  }
+  progressEl.style.display='none';
+  dlAll.disabled=false;dlOne.disabled=false;
+};
+
+/* 更新頂端狀態列顯示 */
+function updateTopBar(){
+  const el=$('activeTagName');
+  if(!el)return;
+  const s=curSettings();
+  const f=findFilm(s.filmId);
+  el.textContent=(f?f.name:'—')+(s.opts.strength<100?'  ·  '+s.opts.strength+'%':'');
+}
+
+/* ═══ 從 GitHub Release 下載 LUT ZIP 包 ═══ */
+let currentLutCategory = null;  // 目前顯示的分類名（null = 顯示全部）
+
+async function autoLoadLuts(){
+  if(typeof JSZip === 'undefined'){ console.warn('JSZip 未載入'); return; }
+  try{
+    const total = await loadLutPack(flashProgress);   /* engine.js */
+    if(LUT_CATEGORIES.length){
+      currentLutCategory = LUT_CATEGORIES[0].name;
+    }
+    renderFilms();
+    if(total) flashProgress('已載入 '+total+' 支 LUT ✔');
+  }catch(e){
+    console.warn('LUT 載入失敗：', e);
+    showErr('LUT 載入失敗：'+((e&&e.message)||e));
+  }
+}
+
+
+/* 個人預設按鈕 */
+if($('saveDefBtn')){
+  $('saveDefBtn').onclick=()=>{
+    const st=curSettings();
+    FILM_OVERRIDES[st.filmId]=JSON.parse(JSON.stringify(st.opts));
+    persistOverrides();
+    const f=findFilm(st.filmId);
+    flashProgress('⭐ 已把目前參數存成「'+(f?f.name:'')+'」的個人預設');
+  };
+  $('resetDefBtn').onclick=()=>{
+    const st=curSettings();
+    delete FILM_OVERRIDES[st.filmId];
+    persistOverrides();
+    selectFilm(st.filmId);
+    flashProgress('已還原這個濾鏡的原廠設定');
+  };
+}
+
+/* 初始化 */
+gpuInit();
+renderFilms();
+/* ═══ v6.0 調色分頁 UI ═══ */
+function initGradeUI(){
+  const root=document.querySelector('.tab-panel[data-tab="grade"]'); if(!root) return;
+  const g=()=>G(curSettings());
+  const changed=()=>{ queueRender(); updateCode(); refreshBadges(); };
+  const rows=[];   /* 所有滑桿，切換照片時一起同步 */
+
+  /* 精簡滑桿：名稱｜滑桿｜數值；連點名稱兩下＝歸零 */
+  function gSlider(box,def){
+    const row=document.createElement('div'); row.className='g-row';
+    row.innerHTML=`<span class="g-name">${def.name}</span><input type="range" min="${def.min}" max="${def.max}" step="1"><span class="g-val"></span>`;
+    const el=row.querySelector('input'), val=row.querySelector('.g-val'), nm=row.querySelector('.g-name');
+    const dv=()=>typeof def.def==='function'?def.def():(def.def||0);
+    const show=v=>{ val.textContent=(v>0&&def.min<0?'+':'')+v; row.classList.toggle('mod',v!==dv()); };
+    const sync=()=>{ const v=def.get(); el.value=v; show(v); if(def.track) el.style.background=def.track(); };
+    const onIn=()=>{ def.set(+el.value); show(+el.value); if(def.after)def.after(); changed(); };
+    el.addEventListener('input',onIn); el.addEventListener('change',onIn);
+    let last=0;
+    const reset=()=>{ def.set(dv()); sync(); if(def.after)def.after(); changed(); };
+    nm.addEventListener('pointerup',()=>{ const t=Date.now(); if(t-last<350){ reset(); last=0; } else last=t; });
+    nm.addEventListener('dblclick',reset);
+    box.appendChild(row);
+    const r={sync,el}; rows.push(r); return r;
+  }
+
+  /* ── 子分頁切換 ── */
+  const seg=root.querySelector('#grSeg');
+  seg.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    seg.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+    root.querySelectorAll('.gr-sub').forEach(s=>s.classList.toggle('on',s.dataset.sub===b.dataset.sub));
+    if(b.dataset.sub==='curve') drawCurve();
+    if(b.dataset.sub==='cg') drawWheel();
+    const panel=document.querySelector('.panel');
+    if(document.body.classList.contains('sheet-open')&&panel)
+      requestAnimationFrame(()=>document.documentElement.style.setProperty('--sheet-h',panel.offsetHeight+'px'));
+  });
+
+  /* ── 光線 ── */
+  const L=root.querySelector('#grLight');
+  [['hi','亮部'],['sh','陰影'],['wh','白色'],['bl','黑色'],['vib','自然飽和度']].forEach(([k,n])=>
+    gSlider(L,{name:n,min:-100,max:100,get:()=>g()[k],set:v=>g()[k]=v}));
+  /* ── 細節 ── */
+  const D=root.querySelector('#grDetail');
+  [['clar','清晰度'],['tex','紋理'],['dehaze','去朦朧']].forEach(([k,n])=>
+    gSlider(D,{name:n,min:-100,max:100,get:()=>g()[k],set:v=>g()[k]=v}));
+
+  /* ── 混色 HSL ── */
+  let band='orange';
+  const dots=root.querySelector('#grDots'), mix=root.querySelector('#grMix');
+  const css=rgb=>`rgb(${rgb.map(v=>Math.round(v*255)).join(',')})`;
+  const hueCss=h=>{ const c=_hsv2rgb(h); return css(c); };
+  const bandHue=()=>{ const r=HSL_BANDS.find(b=>b.id===band).rgb;
+    const mx=Math.max(...r), mn=Math.min(...r), d=mx-mn; if(!d)return 0;
+    let h= mx===r[0]?((r[1]-r[2])/d)%6 : mx===r[1]?(r[2]-r[0])/d+2 : (r[0]-r[1])/d+4;
+    h*=60; return h<0?h+360:h; };
+  const dotEls={};
+  HSL_BANDS.forEach(b=>{
+    const d=document.createElement('button'); d.className='g-dot'; d.style.background=css(b.rgb);
+    d.title=b.name; d.onclick=()=>{ band=b.id; syncMix(); };
+    dots.appendChild(d); dotEls[b.id]=d;
+  });
+  const bandName=document.createElement('div'); bandName.className='g-band'; mix.appendChild(bandName);
+  const mixRows=[
+    gSlider(mix,{name:'色相',min:-100,max:100,get:()=>g().hsl[band][0],set:v=>g().hsl[band][0]=v,
+      track:()=>{const h=bandHue();return `linear-gradient(90deg,${hueCss(h-35)},${hueCss(h)},${hueCss(h+35)})`;}}),
+    gSlider(mix,{name:'飽和度',min:-100,max:100,get:()=>g().hsl[band][1],set:v=>g().hsl[band][1]=v,
+      track:()=>`linear-gradient(90deg,#9a958c,${hueCss(bandHue())})`}),
+    gSlider(mix,{name:'明度',min:-100,max:100,get:()=>g().hsl[band][2],set:v=>g().hsl[band][2]=v,
+      track:()=>{const h=bandHue();return `linear-gradient(90deg,#2a2622,${hueCss(h)},#fff8ee)`;}}),
+  ];
+  function syncMix(){
+    HSL_BANDS.forEach(b=>{
+      const v=g().hsl[b.id];
+      dotEls[b.id].classList.toggle('on',b.id===band);
+      dotEls[b.id].classList.toggle('mod',!!(v[0]||v[1]||v[2]));
+    });
+    bandName.textContent=HSL_BANDS.find(b=>b.id===band).name+'色'+(band==='orange'?'（膚色主要在這裡）':'');
+    mixRows.forEach(r=>r.sync());
+  }
+  mixRows.forEach(r=>r.el.addEventListener('input',()=>{
+    const v=g().hsl[band]; dotEls[band].classList.toggle('mod',!!(v[0]||v[1]||v[2]));
+  }));
+
+  /* ── 曲線編輯器 ── */
+  let chan='rgb';
+  const ccv=root.querySelector('#curveCv'), cctx=ccv.getContext('2d');
+  const CW=ccv.width, PAD=16, SZ=CW-PAD*2;
+  const CHCOL={rgb:'#5b4a36',r:'#d9534f',g:'#4f9a5b',b:'#4a78c2'};
+  let hist=null;
+  const toPx=p=>[PAD+p[0]/255*SZ, PAD+(1-p[1]/255)*SZ];
+  const fromEvt=e=>{ const r=ccv.getBoundingClientRect();
+    const x=(e.clientX-r.left)/r.width*CW, y=(e.clientY-r.top)/r.height*CW;
+    return [ (x-PAD)/SZ*255, (1-(y-PAD)/SZ)*255, x, y ]; };
+  function computeHist(){
+    try{
+      const w=cv.width,h=cv.height; if(!w||!h){hist=null;return;}
+      const step=Math.max(1,Math.floor(Math.sqrt(w*h/60000)));
+      const d=ctx.getImageData(0,0,w,h).data, H=new Float32Array(64);
+      for(let y=0;y<h;y+=step)for(let x=0;x<w;x+=step){
+        const i=(y*w+x)*4;
+        const v=chan==='rgb'?(0.299*d[i]+0.587*d[i+1]+0.114*d[i+2]):d[i+({r:0,g:1,b:2})[chan]];
+        H[Math.min(63,v>>2)]++;
+      }
+      let mx=0; for(let i=1;i<63;i++) mx=Math.max(mx,H[i]);
+      hist=H.map(v=>Math.min(1,v/(mx||1)));
+    }catch(e){ hist=null; }
+  }
+  function drawCurve(){
+    const pts=g().curve[chan];
+    cctx.clearRect(0,0,CW,CW);
+    cctx.fillStyle='#fffdf7'; cctx.fillRect(PAD,PAD,SZ,SZ);
+    if(hist){
+      cctx.fillStyle='rgba(166,143,111,.22)';
+      cctx.beginPath(); cctx.moveTo(PAD,PAD+SZ);
+      for(let i=0;i<64;i++) cctx.lineTo(PAD+(i+0.5)/64*SZ, PAD+SZ-hist[i]*SZ*0.85);
+      cctx.lineTo(PAD+SZ,PAD+SZ); cctx.fill();
+    }
+    cctx.strokeStyle='rgba(166,143,111,.35)'; cctx.lineWidth=1; cctx.setLineDash([4,4]);
+    for(let i=1;i<4;i++){ const p=PAD+SZ*i/4;
+      cctx.beginPath(); cctx.moveTo(p,PAD); cctx.lineTo(p,PAD+SZ); cctx.stroke();
+      cctx.beginPath(); cctx.moveTo(PAD,p); cctx.lineTo(PAD+SZ,p); cctx.stroke(); }
+    cctx.beginPath(); cctx.moveTo(PAD,PAD+SZ); cctx.lineTo(PAD+SZ,PAD); cctx.stroke();
+    cctx.setLineDash([]);
+    cctx.strokeStyle='#dcc9a8'; cctx.lineWidth=2; cctx.strokeRect(PAD,PAD,SZ,SZ);
+    const tab=curveTable(pts);
+    cctx.strokeStyle=CHCOL[chan]; cctx.lineWidth=3.5; cctx.beginPath();
+    for(let x=0;x<256;x++){ const [px,py]=toPx([x,tab[x]*255]); x?cctx.lineTo(px,py):cctx.moveTo(px,py); }
+    cctx.stroke();
+    pts.forEach((p,i)=>{ const [px,py]=toPx(p);
+      cctx.beginPath(); cctx.arc(px,py,i===dragIdx?13:10,0,7);
+      cctx.fillStyle=i===dragIdx?CHCOL[chan]:'#fffaf0'; cctx.fill();
+      cctx.lineWidth=3; cctx.strokeStyle=CHCOL[chan]; cctx.stroke(); });
+    root.querySelectorAll('#grChan button[data-ch]').forEach(b=>{
+      b.classList.toggle('on',b.dataset.ch===chan);
+      b.classList.toggle('mod',!curveIsIdentity(g().curve[b.dataset.ch]));
+    });
+  }
+  let dragIdx=-1, dragOut=false;
+  ccv.addEventListener('pointerdown',e=>{
+    e.preventDefault(); ccv.setPointerCapture(e.pointerId);
+    const pts=g().curve[chan], [vx,vy,cx,cy]=fromEvt(e);
+    let best=-1, bd=1e9;
+    pts.forEach((p,i)=>{ const [px,py]=toPx(p), dd=Math.hypot(px-cx,py-cy); if(dd<bd){bd=dd;best=i;} });
+    const r=ccv.getBoundingClientRect(), hit=36*CW/r.width;   /* 手指範圍約 36px */
+    if(bd<hit){ dragIdx=best; }
+    else{
+      const x=Math.round(Math.min(252,Math.max(3,vx)));
+      if(pts.some(p=>Math.abs(p[0]-x)<6)) return;
+      const y=Math.round(curveTable(pts)[x]*255);
+      pts.push([x,y]); pts.sort((a,b)=>a[0]-b[0]);
+      dragIdx=pts.findIndex(p=>p[0]===x);
+    }
+    drawCurve();
+  });
+  ccv.addEventListener('pointermove',e=>{
+    if(dragIdx<0) return;
+    const pts=g().curve[chan], [vx,vy,cx,cy]=fromEvt(e), n=pts.length;
+    const interior=dragIdx>0&&dragIdx<n-1;
+    dragOut=interior && (cy<-24||cy>CW+24||cx<-24||cx>CW+24);
+    let x=Math.round(vx), y=Math.round(Math.min(255,Math.max(0,vy)));
+    const lo=dragIdx>0?pts[dragIdx-1][0]+4:0, hi=dragIdx<n-1?pts[dragIdx+1][0]-4:255;
+    x=Math.min(hi,Math.max(lo,x));
+    if(dragIdx===0) x=Math.min(x,hi); if(dragIdx===n-1) x=Math.max(x,lo);
+    pts[dragIdx]=[x,y];
+    ccv.classList.toggle('del',dragOut);
+    markInteract(); drawCurve(); changed();
+  });
+  const endDrag=()=>{
+    if(dragIdx<0) return;
+    if(dragOut){ g().curve[chan].splice(dragIdx,1); changed(); }
+    dragIdx=-1; dragOut=false; ccv.classList.remove('del'); drawCurve();
+  };
+  ccv.addEventListener('pointerup',endDrag); ccv.addEventListener('pointercancel',endDrag);
+  root.querySelectorAll('#grChan button[data-ch]').forEach(b=>b.onclick=()=>{ chan=b.dataset.ch; computeHist(); drawCurve(); });
+  root.querySelector('#curveReset').onclick=()=>{ g().curve[chan]=[[0,0],[255,255]]; drawCurve(); changed(); };
+  /* 快速曲線：常用底片感起手式 */
+  const QUICK={
+    fade:{rgb:[[0,34],[64,74],[128,132],[192,196],[255,242]]},
+    scurve:{rgb:[[0,0],[64,52],[128,128],[192,206],[255,255]]},
+    matte:{rgb:[[0,26],[40,40],[128,126],[220,224],[255,246]], b:[[0,14],[128,128],[255,240]]},
+  };
+  root.querySelectorAll('[data-quick]').forEach(b=>b.onclick=()=>{
+    const q=QUICK[b.dataset.quick];
+    ['rgb','r','g','b'].forEach(k=>g().curve[k]=q[k]?q[k].map(p=>p.slice()):[[0,0],[255,255]]);
+    drawCurve(); changed();
+  });
+
+  /* ── 顏色分級：色輪 ── */
+  let zone='sh';
+  const wcv=root.querySelector('#wheelCv'), wctx=wcv.getContext('2d'), WW=wcv.width, R=WW/2-14;
+  let wheelImg=null;
+  function buildWheel(){
+    wheelImg=wctx.createImageData(WW,WW); const d=wheelImg.data, c=WW/2;
+    for(let y=0;y<WW;y++)for(let x=0;x<WW;x++){
+      const dx=x-c, dy=c-y, r=Math.hypot(dx,dy)/R, i=(y*WW+x)*4;
+      if(r>1){ d[i+3]=0; continue; }
+      let h=Math.atan2(dy,dx)*180/Math.PI; if(h<0)h+=360;
+      const col=_hsv2rgb(h), s=r*0.85;
+      d[i]=(250+(col[0]*255-250)*s); d[i+1]=(243+(col[1]*255-243)*s); d[i+2]=(230+(col[2]*255-230)*s);
+      d[i+3]=r>0.985?Math.round((1-r)/0.015*255):255;
+    }
+  }
+  function drawWheel(){
+    if(!wheelImg) buildWheel();
+    wctx.clearRect(0,0,WW,WW); wctx.putImageData(wheelImg,0,0);
+    const c=WW/2;
+    wctx.strokeStyle='#dcc9a8'; wctx.lineWidth=2; wctx.beginPath(); wctx.arc(c,c,R,0,7); wctx.stroke();
+    /* 其他兩個區域畫成淡色小點，方便對照 */
+    ['sh','mid','hi'].forEach(z=>{
+      const [h,s]=g().cg[z], a=h*Math.PI/180, px=c+Math.cos(a)*s/100*R, py=c-Math.sin(a)*s/100*R;
+      wctx.beginPath(); wctx.arc(px,py,z===zone?14:6,0,7);
+      wctx.fillStyle=z===zone?hueCss(h):'rgba(91,74,54,.35)'; wctx.fill();
+      if(z===zone){ wctx.lineWidth=4; wctx.strokeStyle='#fff'; wctx.stroke(); wctx.lineWidth=1.5; wctx.strokeStyle='#5b4a36'; wctx.stroke(); }
+    });
+    root.querySelectorAll('#grZone button').forEach(b=>{
+      b.classList.toggle('on',b.dataset.z===zone);
+      const v=g().cg[b.dataset.z]; b.classList.toggle('mod',!!(v[1]||v[2]));
+    });
+  }
+  let wheelDrag=false;
+  const wheelSet=e=>{
+    const r=wcv.getBoundingClientRect(), x=(e.clientX-r.left)/r.width*WW-WW/2, y=WW/2-(e.clientY-r.top)/r.height*WW;
+    let h=Math.atan2(y,x)*180/Math.PI; if(h<0)h+=360;
+    const s=Math.min(100,Math.round(Math.hypot(x,y)/R*100));
+    const v=g().cg[zone]; v[0]=Math.round(h); v[1]=s<4?0:s;
+    if(wheelDrag) markInteract();
+    drawWheel(); changed(); cgRows.forEach(r=>r.sync());
+  };
+  wcv.addEventListener('pointerdown',e=>{ e.preventDefault(); wcv.setPointerCapture(e.pointerId); wheelDrag=true; wheelSet(e); });
+  wcv.addEventListener('pointermove',e=>{ if(wheelDrag) wheelSet(e); });
+  wcv.addEventListener('pointerup',()=>wheelDrag=false); wcv.addEventListener('pointercancel',()=>wheelDrag=false);
+  const CG=root.querySelector('#grCg');
+  const cgRows=[
+    gSlider(CG,{name:'色相',min:0,max:360,get:()=>g().cg[zone][0],set:v=>g().cg[zone][0]=v,after:drawWheel,def:()=>({sh:220,mid:40,hi:45})[zone],
+      track:()=>'linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)'}),
+    gSlider(CG,{name:'飽和度',min:0,max:100,get:()=>g().cg[zone][1],set:v=>g().cg[zone][1]=v,after:drawWheel}),
+    gSlider(CG,{name:'明度',min:-100,max:100,get:()=>g().cg[zone][2],set:v=>g().cg[zone][2]=v,after:drawWheel}),
+    gSlider(CG,{name:'混合',min:0,max:100,def:50,get:()=>g().cg.blend,set:v=>g().cg.blend=v}),
+    gSlider(CG,{name:'平衡',min:-100,max:100,get:()=>g().cg.bal,set:v=>g().cg.bal=v}),
+  ];
+  root.querySelectorAll('#grZone button').forEach(b=>b.onclick=()=>{ zone=b.dataset.z; drawWheel(); cgRows.forEach(r=>r.sync()); });
+
+  /* ── 全部重設 ── */
+  root.querySelector('#gradeResetAll').onclick=()=>{ curSettings().grade=defaultGrade(); syncAll(); changed(); };
+
+  /* 子分頁上的小圓點：有調整過就亮 */
+  function refreshBadges(){
+    const gg=g();
+    const mark={
+      light:!!(gg.hi||gg.sh||gg.wh||gg.bl||gg.vib),
+      curve:!['rgb','r','g','b'].every(k=>curveIsIdentity(gg.curve[k])),
+      mix:HSL_BANDS.some(b=>gg.hsl[b.id].some(v=>v)),
+      cg:['sh','mid','hi'].some(z=>gg.cg[z][1]||gg.cg[z][2]),
+      detail:!!(gg.clar||gg.tex||gg.dehaze),
+    };
+    seg.querySelectorAll('button').forEach(b=>b.classList.toggle('mod',!!mark[b.dataset.sub]));
+    const tb=document.querySelector('#mobileTabbar button[data-tab="grade"]');
+    if(tb) tb.classList.toggle('mod',!gradeNeutral(gg));
+  }
+  function syncAll(){
+    rows.forEach(r=>r.sync()); syncMix(); drawCurve(); drawWheel(); refreshBadges();
+  }
+  window.__syncGrade=syncAll;
+  let histTimer=0;
+  window.__gradeAfterRender=()=>{
+    if(!root.querySelector('.gr-sub[data-sub="curve"]').classList.contains('on')) return;
+    clearTimeout(histTimer);
+    histTimer=setTimeout(()=>{ if(dragIdx<0){ computeHist(); drawCurve(); } },350);
+  };
+  syncAll();
+}
+initGradeUI();
+/* 任何滑桿拖曳中 → 半解析度快速預覽 */
+document.addEventListener('input',e=>{ if(e.target&&e.target.type==='range') markInteract(); },true);
+
+/* GPU 開關：預覽有怪怪的可以切回 CPU，設定會記住 */
+gpuBadge();
+if($('gpuBadge')) $('gpuBadge').onclick=()=>{
+  if(GPU.ok){ GPU.ok=false; try{localStorage.setItem('flNoGPU','1');}catch(e){} flashProgress('預覽改用 CPU'); }
+  else{ try{localStorage.removeItem('flNoGPU');}catch(e){} GPU.fails=0; GPU.srcRef=null; GPU.lutRef=null;
+        if(GPU.gl){ GPU.ok=!GPU.gl.isContextLost(); } else gpuInit();
+        flashProgress(GPU.ok?'⚡ 預覽改用 GPU 加速':'這台裝置無法使用 GPU 加速'); }
+  gpuBadge(); queueRender();
+};
+
+autoLoadLuts();
+</script>
+<script>
+/* ════════════════════════════════════════
+   電腦版專用（滑鼠＋鍵盤）
+   手機版沒有這段；兩邊共用的算圖都在 ../engine.js
+════════════════════════════════════════ */
+
+/* 預覽解析度：GPU 可用時依螢幕大小給到最多 2400px，CPU 維持 1300px 免得拖動變慢 */
+function previewMaxSide(){
+  if(!GPU.ok) return 1300;
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  const box=document.querySelector('.stage');
+  const css=box?Math.max(box.clientWidth,box.clientHeight):1300;
+  return Math.max(1300,Math.min(2400,Math.round(css*dpr)));
+}
+
+/* 設定碼：複製／貼上（跟手機版同一格式） */
+async function copySettingsCode(){
+  if(!cur()) return;
+  updateCode();
+  try{ await navigator.clipboard.writeText(codeBox.value); }
+  catch(e){ codeBox.select(); try{ document.execCommand('copy'); }catch(_){} }
+  flashProgress('設定碼已複製 ✔（手機版也能貼）');
+}
+async function pasteSettingsCode(){
+  if(!cur()) return;
+  let t='';
+  try{ t=await navigator.clipboard.readText(); }catch(e){}
+  if(!t || t.trim()[0]!=='{'){ t=prompt('貼上設定碼：',''); if(!t) return; }
+  const st=curSettings();
+  try{ applyCodeToSettings(st,t); }catch(e){ showErr('設定碼格式錯誤'); return; }
+  loadSettingsToPanel(st); queueRender(); updateStripBadges(); updateCode();
+  flashProgress('已套用設定碼 ✔');
+}
+
+/* 快捷鍵表 */
+$('kbdBtn').onclick=()=>$('kbdModal').classList.add('on');
+$('kbdClose').onclick=()=>$('kbdModal').classList.remove('on');
+$('kbdModal').onclick=e=>{ if(e.target.id==='kbdModal') $('kbdModal').classList.remove('on'); };
+
+/* 快捷鍵 */
+(function(){
+  const typing=t=>{
+    if(!t||!t.tagName) return false;
+    if(t.isContentEditable) return true;
+    if(t.tagName==='TEXTAREA'||t.tagName==='SELECT') return true;
+    return t.tagName==='INPUT' && !['checkbox','range','button','color'].includes(t.type);
+  };
+  let holding=false;
+  const release=()=>{ if(holding){ holding=false; showOriginal(false); } };
+  document.addEventListener('keydown',e=>{
+    const k=e.key, mod=e.ctrlKey||e.metaKey, low=(k||'').toLowerCase();
+    if(k==='Escape'){ document.querySelectorAll('.modal-mask.on').forEach(x=>x.classList.remove('on')); return; }
+    if(typing(e.target)) return;
+    if(mod && !e.altKey){
+      if(!e.shiftKey && low==='o'){ e.preventDefault(); fileInput.click(); return; }
+      if(!e.shiftKey && low==='s'){ e.preventDefault(); if(!dlOne.disabled) dlOne.click(); return; }
+      if(e.shiftKey && low==='s'){ e.preventDefault(); if(!dlAll.disabled) dlAll.click(); return; }
+      if(e.shiftKey && low==='c'){ e.preventDefault(); copySettingsCode(); return; }
+      if(e.shiftKey && low==='v'){ e.preventDefault(); pasteSettingsCode(); return; }
+      return;
+    }
+    if(e.altKey || document.querySelector('.modal-mask.on')) return;
+    const onRange=e.target && e.target.type==='range';
+    if((k==='ArrowLeft'||k==='ArrowRight') && !onRange){
+      if(photos.length>1){ e.preventDefault(); selectPhoto((currentIdx+(k==='ArrowRight'?1:-1)+photos.length)%photos.length); }
+      return;
+    }
+    if(k===' '||k==='\\'){
+      e.preventDefault();
+      if(!e.repeat && !holding && !compareOn && cur()){ holding=true; showOriginal(true); }
+      return;
+    }
+    if(e.repeat) return;
+    if(low==='c'){ if(cur()) $('compareBtn').click(); return; }
+    if(low==='g'){ if(cur()) openGallery(); return; }
+    if(k==='?'){ $('kbdModal').classList.add('on'); return; }
+  });
+  document.addEventListener('keyup',e=>{ if(e.key===' '||e.key==='\\') release(); });
+  window.addEventListener('blur',release);
+})();
+</script>
+<script>
+if('serviceWorker' in navigator && location.protocol.startsWith('http')){
+  navigator.serviceWorker.register('sw.js').catch(function(){});
+}
+</script>
+</body>
+</html>
