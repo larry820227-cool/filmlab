@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet" crossorigin>
 <script src="../jszip.min.js"></script>
-<script src="../engine.js?v=64"></script>
+<script src="../engine.js?v=65"></script>
 <style>
   :root{
     --body:#faf3e6; --panel:#fffaf0; --panel-2:#f1e5cf; --line:#dcc9a8;
@@ -238,13 +238,38 @@
   .kbd-table td:first-child{white-space:nowrap;width:46%}
   kbd{font-family:var(--mono);font-size:11.5px;padding:1px 6px;border:1px solid var(--line);border-bottom-width:2px;
     border-radius:5px;background:var(--panel-2);color:var(--ink)}
+  /* ══ v6.5 局部調整（遮罩） ══ */
+  #maskOv{position:absolute;left:0;top:0;width:100%;height:100%;display:none;cursor:crosshair;touch-action:none;border-radius:6px}
+  .mk-add{display:flex;gap:6px;margin:4px 0 10px}
+  .mk-add button{flex:1;font-family:inherit;font-size:12.5px;padding:8px 4px;border-radius:10px;border:1.5px dashed var(--line);
+    background:var(--panel-2);color:var(--ink);cursor:pointer}
+  .mk-add button:hover{border-color:var(--fuji-green);color:var(--fuji-green)}
+  .mk-list{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+  .mk-empty{font-size:12px;color:var(--ink-dim);padding:6px 2px}
+  .mk-row{display:flex;align-items:center;gap:8px;padding:7px 8px;border:1.5px dashed var(--line);border-radius:10px;cursor:pointer}
+  .mk-row:hover{background:var(--panel-2)}
+  .mk-row.on{border-style:solid;border-color:var(--fuji-green);background:rgba(224,118,47,.08)}
+  .mk-row.off{opacity:.5}
+  .mk-ic{width:22px;text-align:center}
+  .mk-t{flex:1;min-width:0;display:flex;flex-direction:column}
+  .mk-t b{font-size:12.5px;font-weight:600}
+  .mk-t small{font-size:11px;color:var(--ink-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mk-btn{background:none;border:none;cursor:pointer;font-size:13px;color:var(--ink-dim);padding:2px 4px}
+  .mk-head{display:flex;align-items:center;justify-content:space-between;margin:6px 0}
+  .mk-done{font-family:inherit;font-size:12px;padding:5px 12px;border-radius:14px;border:1.5px solid var(--fuji-green);
+    background:var(--fuji-green);color:#fff;cursor:pointer}
+  .mk-checks{display:flex;gap:14px;font-size:12.5px;margin:8px 0;color:var(--ink)}
+  .mk-seg{display:flex;gap:4px;margin:6px 0}
+  .mk-seg button{flex:1;font-family:inherit;font-size:11.5px;padding:6px 2px;border-radius:9px;border:1.5px dashed var(--line);
+    background:transparent;color:var(--ink-dim);cursor:pointer}
+  .mk-seg button.on{border-style:solid;border-color:var(--ink);color:var(--ink);background:var(--panel-2)}
 </style>
 </head>
 <body>
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v6.4 Pro</span> <button id="gpuBadge" class="gpu-badge">CPU</button> <button id="kbdBtn" class="gpu-badge" title="鍵盤快捷鍵（按 ? 也可以）">⌨ 快捷鍵</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v6.5 Pro</span> <button id="gpuBadge" class="gpu-badge">CPU</button> <button id="kbdBtn" class="gpu-badge" title="鍵盤快捷鍵（按 ? 也可以）">⌨ 快捷鍵</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY · <a href="../" style="color:inherit">📱 手機版</a></div>
 </header>
 
@@ -258,6 +283,7 @@
     <div id="canvasWrap">
       <div id="cvBox">
         <canvas id="cv"></canvas>
+        <canvas id="maskOv"></canvas>
         <div class="orig-badge" id="origBadge">ORIGINAL</div>
       </div>
       <div class="stage-tools">
@@ -352,6 +378,20 @@
     <div class="gr-sub" data-sub="detail"><div id="grDetail"></div></div>
     <div class="btn-row m-compact"><button class="btn btn-ghost btn-mini" id="gradeResetAll" style="font-size:11px;padding:6px 8px">全部調色重設</button>
       <span class="gr-tip">連點參數名稱兩下＝歸零</span></div>
+    </div><div class="tab-panel" data-tab="mask">
+    <div id="maskPanel">
+      <h2>局部調整 <span class="h2-sub">遮罩・只調一部分</span></h2>
+      <div class="mk-add"><button data-add="linear">▤ 線性漸層</button><button data-add="radial">◯ 放射狀</button><button data-add="brush">🖌 筆刷</button></div>
+      <div class="mk-list" id="mkList"></div>
+      <div class="note" id="mkHint">點一個遮罩來編輯。遮罩只屬於這張照片，不會跟著「套用到其他照片」。</div>
+      <div id="mkEdit" style="display:none">
+        <div class="mk-head"><b id="mkEditTitle"></b><button class="mk-done" id="mkDone">完成 Esc</button></div>
+        <div id="mkTools"></div>
+        <div class="mk-checks"><label><input type="checkbox" id="mkInvert"> 反轉範圍</label><label><input type="checkbox" id="mkShow" checked> 顯示紅色範圍 <kbd>O</kbd></label></div>
+        <div id="mkSliders"></div>
+        <div class="btn-row m-compact"><button class="btn btn-ghost btn-mini" id="mkResetAdj">調整歸零</button><button class="btn btn-ghost btn-mini" id="mkDel">刪除遮罩</button></div>
+      </div>
+    </div>
     </div><div class="tab-panel" data-tab="frame">
     <div>
       <h2>邊框與日期</h2>
@@ -463,6 +503,12 @@
       <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></td><td>全部輸出成 ZIP</td></tr>
       <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd></td><td>複製這張的設定碼（手機版也能貼）</td></tr>
       <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd></td><td>把剪貼簿的設定碼套到這張</td></tr>
+      <tr><td colspan="2" style="color:var(--ink-dim);padding-top:12px">編輯局部遮罩時</td></tr>
+      <tr><td><kbd>O</kbd></td><td>顯示／隱藏紅色範圍</td></tr>
+      <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>筆刷變小／變大</td></tr>
+      <tr><td>按住 <kbd>Alt</kbd></td><td>筆刷改成擦除</td></tr>
+      <tr><td><kbd>Delete</kbd></td><td>刪除這個遮罩</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>完成編輯</td></tr>
       <tr><td><kbd>?</kbd></td><td>打開這張表</td></tr>
       <tr><td><kbd>Esc</kbd></td><td>關閉視窗</td></tr>
     </table>
@@ -1014,9 +1060,11 @@ function render(){
   const low=!!(interacting && _dragLow && previewLowCanvas);
   const meta={photo:p,frameNo:currentIdx+1};
   if(low) meta.finishAt=[previewOriginalCanvas.width,previewOriginalCanvas.height];
+  /* 對比模式、編輯遮罩時不加邊框（編輯遮罩要讓預覽座標＝照片座標） */
+  const frameOn=!compareOn && !(typeof maskEditing==='function' && maskEditing());
   const t0=performance.now();
-  const out=low ? pipeline(previewLow,p.settings,p.seed,!compareOn,previewLowCanvas,meta)
-                : pipeline(previewOriginal,p.settings,p.seed,!compareOn,previewOriginalCanvas,meta);
+  const out=low ? pipeline(previewLow,p.settings,p.seed,frameOn,previewLowCanvas,meta)
+                : pipeline(previewOriginal,p.settings,p.seed,frameOn,previewOriginalCanvas,meta);
   cv.width=out.width;cv.height=out.height;
   ctx.drawImage(out,0,0);
   if(!low) _fullMs=performance.now()-t0;
@@ -1612,6 +1660,7 @@ $('kbdModal').onclick=e=>{ if(e.target.id==='kbdModal') $('kbdModal').classList.
   let holding=false;
   const release=()=>{ if(holding){ holding=false; showOriginal(false); } };
   document.addEventListener('keydown',e=>{
+    if(typeof maskKey==='function' && maskKey(e)){ e.preventDefault(); return; }
     const k=e.key, mod=e.ctrlKey||e.metaKey, low=(k||'').toLowerCase();
     if(k==='Escape'){ document.querySelectorAll('.modal-mask.on').forEach(x=>x.classList.remove('on')); return; }
     if(typing(e.target)) return;
@@ -1642,6 +1691,298 @@ $('kbdModal').onclick=e=>{ if(e.target.id==='kbdModal') $('kbdModal').classList.
   document.addEventListener('keyup',e=>{ if(e.key===' '||e.key==='\\') release(); });
   window.addEventListener('blur',release);
 })();
+</script>
+<script>
+/* ════════════════════════════════════════
+   電腦版：局部調整（遮罩）介面 v6.5
+   算圖在 ../engine.js（maskAlpha / applyMasks），這裡只管面板、照片上的控制點、滑鼠操作
+   編輯遮罩時預覽不加邊框（座標才對得上照片），照片上的「按住看原圖」暫停
+════════════════════════════════════════ */
+let maskSel=-1;            // 正在編輯第幾個遮罩（-1＝沒在編輯）
+let maskShow=true;         // 顯示紅色範圍
+let maskCreating=null;     // 剛新增、等使用者在照片上拖出範圍：'linear' | 'radial'
+let maskEraseBtn=false;    // 筆刷：擦除模式（按鈕切換；按住 Alt 也是擦）
+let _mkDrag=null, _mkHover=null, _mkSeq=1;
+const MASK_LABEL={linear:'線性漸層',radial:'放射狀',brush:'筆刷'};
+const MASK_ICON={linear:'▤',radial:'◯',brush:'🖌'};
+const mkOv=$('maskOv'), mkCtx=mkOv.getContext('2d');
+
+function maskEditing(){ return maskSel>=0 && !!curMask(); }
+function curMasks(){ const p=cur(); if(!p) return null; const st=p.settings; if(!st.masks) st.masks=[]; return st.masks; }
+function curMask(){ const ms=curMasks(); return ms && maskSel>=0 ? ms[maskSel]||null : null; }
+function maskChanged(fast){ if(fast) markInteract(); queueRender(); syncMaskList(); updateStripBadges(); }
+
+/* ── 新增 ── */
+function addMask(type){
+  const p=cur(); if(!p){ showErr('請先加入照片'); return; }
+  const ms=curMasks();
+  const ar=previewOriginalCanvas ? previewOriginalCanvas.width/previewOriginalCanvas.height : 1.5;
+  const m={id:'m'+Date.now().toString(36)+(_mkSeq++), type, on:true, invert:false, adj:defaultMaskAdj()};
+  if(type==='linear') Object.assign(m,{x0:0.5,y0:0.12,x1:0.5,y1:0.55});
+  if(type==='radial') Object.assign(m,{cx:0.5,cy:0.5,rx:0.22,ry:Math.min(0.45,0.22*ar),feather:50});
+  if(type==='brush')  Object.assign(m,{strokes:[],feather:50,flow:100,size:8});
+  m.adj.exp=type==='brush'?20:-20;      /* 先給一點效果，看得出範圍；滑桿可以再改 */
+  ms.push(m); maskSel=ms.length-1;
+  maskCreating=(type==='brush')?null:type;
+  maskShow=true; $('mkShow').checked=true;
+  enterMaskMode(); maskChanged(false);
+}
+document.querySelectorAll('#maskPanel [data-add]').forEach(b=>b.onclick=()=>addMask(b.dataset.add));
+
+/* ── 進入／離開編輯 ── */
+function enterMaskMode(){
+  if(compareOn) $('compareBtn').click();
+  mkOv.style.display='block';
+  syncMaskPanel(); queueRender();
+}
+function exitMaskMode(){
+  maskSel=-1; maskCreating=null; _mkDrag=null;
+  mkOv.style.display='none';
+  syncMaskPanel(); queueRender();
+}
+function selectMask(i){ maskSel=i; maskCreating=null; enterMaskMode(); }
+function deleteMask(i){
+  const ms=curMasks(); if(!ms||!ms[i]) return;
+  if(maskHasEffect(ms[i]) && !confirm('刪除「'+maskTitle(ms[i],i)+'」？')) return;
+  ms.splice(i,1);
+  if(maskSel===i) exitMaskMode(); else if(maskSel>i) maskSel--;
+  maskChanged(false); syncMaskPanel();
+}
+function maskTitle(m,i){ return (i+1)+'. '+MASK_LABEL[m.type]; }
+function maskSummary(m){
+  const parts=MASK_ADJ.filter(d=>m.adj[d.id]).map(d=>d.name+(m.adj[d.id]>0?'+':'')+m.adj[d.id]);
+  return (m.invert?'反轉・':'')+(parts.length?parts.join(' '):'還沒調整');
+}
+
+/* ── 面板 ── */
+function syncMaskList(){
+  const box=$('mkList'); const ms=curMasks();
+  box.innerHTML='';
+  if(!ms||!ms.length){ box.innerHTML='<div class="mk-empty">還沒有遮罩。點上面的按鈕新增，再到照片上拖出範圍。</div>'; return; }
+  ms.forEach((m,i)=>{
+    const row=document.createElement('div');
+    row.className='mk-row'+(i===maskSel?' on':'')+(m.on===false?' off':'');
+    row.innerHTML=`<span class="mk-ic">${MASK_ICON[m.type]}</span><span class="mk-t"><b>${maskTitle(m,i)}</b><small>${maskSummary(m)}</small></span>`;
+    const eye=document.createElement('button'); eye.className='mk-btn'; eye.title='暫時關閉／開啟這個遮罩'; eye.textContent=m.on===false?'🙈':'👁';
+    eye.onclick=ev=>{ ev.stopPropagation(); m.on=(m.on===false); maskChanged(false); };
+    const del=document.createElement('button'); del.className='mk-btn'; del.title='刪除'; del.textContent='✕';
+    del.onclick=ev=>{ ev.stopPropagation(); deleteMask(i); };
+    row.append(eye,del);
+    row.onclick=()=>{ if(maskSel===i) exitMaskMode(); else selectMask(i); };
+    box.appendChild(row);
+  });
+}
+const mkRows={};
+(function buildMaskSliders(){
+  const box=$('mkSliders');
+  MASK_ADJ.forEach(d=>{
+    const row=document.createElement('div'); row.className='g-row';
+    row.innerHTML=`<span class="g-name" title="連點兩下＝歸零">${d.name}</span><input type="range" min="-100" max="100" step="1" value="0"><span class="g-val">0</span>`;
+    const r=row.querySelector('input'), v=row.querySelector('.g-val');
+    r.addEventListener('input',()=>{ const m=curMask(); if(!m) return; m.adj[d.id]=+r.value; v.textContent=r.value; row.classList.toggle('mod',!!m.adj[d.id]); maskChanged(true); });
+    row.querySelector('.g-name').ondblclick=()=>{ const m=curMask(); if(!m) return; m.adj[d.id]=0; r.value=0; v.textContent='0'; row.classList.remove('mod'); maskChanged(false); };
+    mkRows[d.id]={row,r,v};
+    box.appendChild(row);
+  });
+})();
+function toolRow(label,min,max,val,unit,onInput){
+  const row=document.createElement('div'); row.className='g-row';
+  row.innerHTML=`<span class="g-name">${label}</span><input type="range" min="${min}" max="${max}" step="1" value="${val}"><span class="g-val">${val}${unit}</span>`;
+  const r=row.querySelector('input'), v=row.querySelector('.g-val');
+  r.addEventListener('input',()=>{ v.textContent=r.value+unit; onInput(+r.value); });
+  return row;
+}
+function syncMaskPanel(){
+  syncMaskList();
+  const m=curMask();
+  $('mkEdit').style.display=m?'block':'none';
+  $('mkHint').style.display=m?'none':'block';
+  if(!m) return;
+  $('mkEditTitle').textContent=maskTitle(m,maskSel);
+  MASK_ADJ.forEach(d=>{ const x=mkRows[d.id]; x.r.value=m.adj[d.id]||0; x.v.textContent=String(m.adj[d.id]||0); x.row.classList.toggle('mod',!!m.adj[d.id]); });
+  $('mkInvert').checked=!!m.invert;
+  const tools=$('mkTools'); tools.innerHTML='';
+  if(m.type==='linear'){
+    tools.innerHTML='<div class="note">在照片上拖一條線：<b>起點那側效果最強</b>，到終點完全沒效果。拖三個圓點可以移動或改方向。</div>';
+  }else if(m.type==='radial'){
+    tools.innerHTML='<div class="note">在照片上從<b>中心往外拖</b>畫出範圍（按住 Shift＝正圓）。拖中間的點移動，拖四周的點改大小；想調圈外就勾「反轉」。</div>';
+    tools.appendChild(toolRow('羽化',0,100,m.feather==null?50:m.feather,'',v=>{ m.feather=v; maskChanged(true); }));
+  }else{
+    tools.appendChild(toolRow('大小',1,40,m.size||8,'%',v=>{ m.size=v; drawMaskOverlay(); }));
+    tools.appendChild(toolRow('羽化',0,100,m.feather==null?50:m.feather,'',v=>{ m.feather=v; maskChanged(true); }));
+    tools.appendChild(toolRow('強度',5,100,m.flow==null?100:m.flow,'%',v=>{ m.flow=v; maskChanged(true); }));
+    const er=document.createElement('div'); er.className='mk-seg';
+    er.innerHTML='<button data-e="0">🖌 塗</button><button data-e="1">🧽 擦（或按住 Alt）</button><button data-e="clear">清除全部筆畫</button>';
+    er.querySelectorAll('button').forEach(b=>{
+      b.classList.toggle('on',b.dataset.e===(maskEraseBtn?'1':'0'));
+      b.onclick=()=>{ if(b.dataset.e==='clear'){ if(m.strokes.length&&confirm('清除這個筆刷遮罩的全部筆畫？')){ m.strokes=[]; maskChanged(false); } return; }
+        maskEraseBtn=b.dataset.e==='1'; er.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); };
+    });
+    tools.appendChild(er);
+    tools.insertAdjacentHTML('beforeend','<div class="note"><kbd>[</kbd> <kbd>]</kbd> 改筆刷大小・按住 <kbd>Alt</kbd> 擦除</div>');
+  }
+}
+$('mkInvert').onchange=()=>{ const m=curMask(); if(!m) return; m.invert=$('mkInvert').checked; maskChanged(false); };
+$('mkShow').onchange=()=>{ maskShow=$('mkShow').checked; drawMaskOverlay(); };
+$('mkDone').onclick=exitMaskMode;
+$('mkDel').onclick=()=>{ if(maskSel>=0) deleteMask(maskSel); };
+$('mkResetAdj').onclick=()=>{ const m=curMask(); if(!m) return; m.adj=defaultMaskAdj(); syncMaskPanel(); maskChanged(false); };
+
+/* ── 照片上的疊圖：紅色範圍＋控制點＋筆刷游標 ── */
+let _redKey=null, _redCanvas=null;
+function _ovGeom(){
+  const r=cv.getBoundingClientRect(), dpr=window.devicePixelRatio||1;
+  return {W:r.width, H:r.height, dpr, rect:r};
+}
+function drawMaskOverlay(){
+  if(mkOv.style.display==='none') return;
+  const g=_ovGeom(); if(!g.W) return;
+  const pw=Math.round(g.W*g.dpr), ph=Math.round(g.H*g.dpr);
+  if(mkOv.width!==pw||mkOv.height!==ph){ mkOv.width=pw; mkOv.height=ph; }
+  const x=mkCtx; x.setTransform(1,0,0,1,0,0); x.clearRect(0,0,pw,ph);
+  const m=curMask(); if(!m) return;
+  /* 紅色範圍：用預覽尺寸的 alpha 圖（引擎有快取） */
+  if(maskShow && cv.width>0){
+    const A=maskAlpha(m,cv.width,cv.height);
+    if(_redKey!==A){
+      const c=_redCanvas||document.createElement('canvas'); c.width=cv.width; c.height=cv.height;
+      const id=new ImageData(cv.width,cv.height), d=id.data;
+      for(let i=0,j=0;i<A.length;i++,j+=4){ d[j]=235; d[j+1]=48; d[j+2]=40; d[j+3]=A[i]*120; }
+      c.getContext('2d').putImageData(id,0,0); _redCanvas=c; _redKey=A;
+    }
+    x.imageSmoothingEnabled=true; x.drawImage(_redCanvas,0,0,pw,ph);
+  }
+  x.scale(g.dpr,g.dpr);
+  const W=g.W, H=g.H;
+  const dot=(px,py,r,fill)=>{ x.beginPath(); x.arc(px,py,r,0,7); x.fillStyle=fill||'#fff'; x.fill(); x.lineWidth=1.5; x.strokeStyle='rgba(0,0,0,.55)'; x.stroke(); };
+  x.lineWidth=1.5; x.strokeStyle='rgba(255,255,255,.95)'; x.shadowColor='rgba(0,0,0,.5)'; x.shadowBlur=3;
+  if(m.type==='linear'){
+    const ax=m.x0*W, ay=m.y0*H, bx=m.x1*W, by=m.y1*H, dx=bx-ax, dy=by-ay, len=Math.hypot(dx,dy)||1;
+    const nx=-dy/len*(W+H), ny=dx/len*(W+H);
+    const line=(px,py,dash)=>{ x.setLineDash(dash?[6,5]:[]); x.beginPath(); x.moveTo(px-nx,py-ny); x.lineTo(px+nx,py+ny); x.stroke(); };
+    line(ax,ay,false); line((ax+bx)/2,(ay+by)/2,true); line(bx,by,false); x.setLineDash([]);
+    x.shadowBlur=0;
+    dot(ax,ay,6,'#fff'); dot(bx,by,6,'#fff'); dot((ax+bx)/2,(ay+by)/2,7,'#e0762f');
+  }else if(m.type==='radial'){
+    const cx=m.cx*W, cy=m.cy*H, rx=m.rx*W, ry=m.ry*H, f=(m.feather==null?50:m.feather)/100;
+    x.beginPath(); x.ellipse(cx,cy,Math.max(1,rx),Math.max(1,ry),0,0,7); x.stroke();
+    x.setLineDash([5,5]); x.beginPath(); x.ellipse(cx,cy,Math.max(1,rx*(1-f)),Math.max(1,ry*(1-f)),0,0,7); x.stroke(); x.setLineDash([]);
+    x.shadowBlur=0;
+    dot(cx,cy,7,'#e0762f'); dot(cx+rx,cy,5); dot(cx-rx,cy,5); dot(cx,cy+ry,5); dot(cx,cy-ry,5);
+  }else if(m.type==='brush' && _mkHover){
+    const long=Math.max(W,H), r=(m.size||8)/200*long, fe=(m.feather==null?50:m.feather)/100;
+    x.beginPath(); x.arc(_mkHover[0],_mkHover[1],r,0,7); x.stroke();
+    if(fe>0.02){ x.setLineDash([4,4]); x.beginPath(); x.arc(_mkHover[0],_mkHover[1],Math.max(1,r-fe*0.04*long),0,7); x.stroke(); x.setLineDash([]); }
+    if(_mkHover.erase){ x.font='bold 13px sans-serif'; x.fillStyle='#fff'; x.fillText('−',_mkHover[0]-4,_mkHover[1]+4); }
+  }
+  x.shadowBlur=0;
+  if(maskCreating){
+    x.font='13px "LXGW WenKai TC",sans-serif'; x.textAlign='center';
+    const t=maskCreating==='linear'?'在照片上拖一條線（起點＝效果最強）':'在照片上從中心往外拖出範圍';
+    const tw=x.measureText(t).width+24; x.fillStyle='rgba(40,30,20,.72)';
+    x.beginPath(); x.roundRect ? x.roundRect(W/2-tw/2,12,tw,28,14) : x.rect(W/2-tw/2,12,tw,28); x.fill();
+    x.fillStyle='#fff'; x.fillText(t,W/2,31); x.textAlign='left';
+  }
+}
+/* render 之後順便畫疊圖 */
+const _renderNoMask=render;
+render=function(){ _renderNoMask(); drawMaskOverlay(); };
+window.addEventListener('resize',()=>drawMaskOverlay());
+
+/* ── 滑鼠操作 ── */
+function _mkPos(e){ const r=mkOv.getBoundingClientRect(); return {u:(e.clientX-r.left)/r.width, v:(e.clientY-r.top)/r.height, px:e.clientX-r.left, py:e.clientY-r.top, W:r.width, H:r.height}; }
+const _clamp=(v,a,b)=>v<a?a:v>b?b:v;
+mkOv.addEventListener('pointerdown',e=>{
+  const m=curMask(); if(!m) return;
+  e.preventDefault(); mkOv.setPointerCapture(e.pointerId);
+  const P=_mkPos(e), W=P.W, H=P.H, near=(ax,ay)=>Math.hypot(P.px-ax,P.py-ay)<=11;
+  if(m.type==='brush'){
+    const erase=e.altKey||maskEraseBtn;
+    m.strokes.push({r:(m.size||8)/200, erase, pts:[[_clamp(P.u,-0.1,1.1),_clamp(P.v,-0.1,1.1)]]});
+    _mkDrag={kind:'brush'}; maskChanged(true); return;
+  }
+  if(m.type==='linear' && !maskCreating){
+    const ax=m.x0*W, ay=m.y0*H, bx=m.x1*W, by=m.y1*H;
+    if(near((ax+bx)/2,(ay+by)/2)) _mkDrag={kind:'move',u:P.u,v:P.v,o:{x0:m.x0,y0:m.y0,x1:m.x1,y1:m.y1}};
+    else if(near(ax,ay)) _mkDrag={kind:'p0'};
+    else if(near(bx,by)) _mkDrag={kind:'p1'};
+    else _mkDrag=null;
+    return;
+  }
+  if(m.type==='radial' && !maskCreating){
+    const cx=m.cx*W, cy=m.cy*H, rx=m.rx*W, ry=m.ry*H;
+    if(near(cx,cy)) _mkDrag={kind:'move',u:P.u,v:P.v,o:{cx:m.cx,cy:m.cy}};
+    else if(near(cx+rx,cy)||near(cx-rx,cy)) _mkDrag={kind:'rx'};
+    else if(near(cx,cy+ry)||near(cx,cy-ry)) _mkDrag={kind:'ry'};
+    else _mkDrag=null;
+    return;
+  }
+  /* 新增後第一次拖：直接畫出範圍 */
+  if(m.type==='linear'){ m.x0=m.x1=P.u; m.y0=m.y1=P.v; _mkDrag={kind:'p1',create:true}; }
+  if(m.type==='radial'){ m.cx=P.u; m.cy=P.v; m.rx=m.ry=0.002; _mkDrag={kind:'create'}; }
+});
+mkOv.addEventListener('pointermove',e=>{
+  const m=curMask(); if(!m) return;
+  const P=_mkPos(e);
+  if(m.type==='brush'){ _mkHover=[P.px,P.py]; _mkHover.erase=e.altKey||maskEraseBtn; }
+  if(!_mkDrag){ if(m.type==='brush') drawMaskOverlay(); return; }
+  const k=_mkDrag.kind;
+  if(k==='brush'){
+    const s=m.strokes[m.strokes.length-1], last=s.pts[s.pts.length-1];
+    const minStep=Math.max(0.0015,s.r*0.3);
+    if(Math.hypot((P.u-last[0])*P.W,(P.v-last[1])*P.H)/Math.max(P.W,P.H) < minStep) { drawMaskOverlay(); return; }
+    s.pts.push([_clamp(P.u,-0.1,1.1),_clamp(P.v,-0.1,1.1)]);
+  }else if(k==='p0'){ m.x0=P.u; m.y0=P.v; }
+  else if(k==='p1'){ m.x1=P.u; m.y1=P.v; }
+  else if(k==='move'){
+    const du=P.u-_mkDrag.u, dv=P.v-_mkDrag.v, o=_mkDrag.o;
+    if(m.type==='linear'){ m.x0=o.x0+du; m.y0=o.y0+dv; m.x1=o.x1+du; m.y1=o.y1+dv; }
+    else { m.cx=o.cx+du; m.cy=o.cy+dv; }
+  }else if(k==='rx'){ m.rx=Math.max(0.005,Math.abs(P.u-m.cx)); }
+  else if(k==='ry'){ m.ry=Math.max(0.005,Math.abs(P.v-m.cy)); }
+  else if(k==='create'){
+    m.rx=Math.max(0.005,Math.abs(P.u-m.cx)); m.ry=Math.max(0.005,Math.abs(P.v-m.cy));
+    if(e.shiftKey){ const pr=Math.max(m.rx*P.W,m.ry*P.H); m.rx=pr/P.W; m.ry=pr/P.H; }
+  }
+  maskChanged(true);
+});
+mkOv.addEventListener('pointerup',()=>{
+  if(!_mkDrag) return;
+  const m=curMask();
+  if(_mkDrag.create||_mkDrag.kind==='create'){
+    /* 只點一下沒拖：給個預設大小 */
+    if(m && m.type==='linear' && Math.hypot(m.x1-m.x0,m.y1-m.y0)<0.01){ m.y1=Math.min(1,m.y0+0.35); }
+    if(m && m.type==='radial' && m.rx<0.01 && m.ry<0.01){ m.rx=0.18; m.ry=0.18*(cv.width/cv.height); }
+    maskCreating=null;
+  }
+  _mkDrag=null; maskChanged(false);
+});
+mkOv.addEventListener('pointerleave',()=>{ _mkHover=null; drawMaskOverlay(); });
+
+/* ── 快捷鍵（編輯遮罩時）：Esc 完成、O 範圍、[ ] 筆刷大小、Delete 刪除 ── 由主快捷鍵先呼叫 */
+function maskKey(e){
+  if(!maskEditing()) return false;
+  if(document.querySelector('.modal-mask.on')) return false;
+  const k=e.key, t=e.target, typing=t && (t.tagName==='TEXTAREA' || (t.tagName==='INPUT' && !['range','checkbox','button'].includes(t.type)));
+  if(k==='Escape'){ exitMaskMode(); return true; }
+  if(typing || e.ctrlKey || e.metaKey) return false;
+  const m=curMask();
+  if(k==='o'||k==='O'){ maskShow=!maskShow; $('mkShow').checked=maskShow; drawMaskOverlay(); return true; }
+  if((k==='['||k===']') && m.type==='brush'){ m.size=_clamp((m.size||8)+(k===']'?1:-1)*Math.max(1,Math.round((m.size||8)*0.15)),1,40); syncMaskPanel(); drawMaskOverlay(); return true; }
+  if(k==='Delete'||k==='Backspace'){ deleteMask(maskSel); return true; }
+  if(k==='c'||k==='C'||k==='g'||k==='G') return true;   /* 編輯遮罩時不切對比/總覽 */
+  if(k==='ArrowLeft'||k==='ArrowRight'){ exitMaskMode(); return false; }
+  return false;
+}
+document.addEventListener('keydown',e=>{ if(e.key==='Alt' && _mkHover){ _mkHover.erase=true; drawMaskOverlay(); } });
+document.addEventListener('keyup',e=>{ if(e.key==='Alt' && _mkHover){ _mkHover.erase=maskEraseBtn; drawMaskOverlay(); } });
+
+/* 換照片、刪照片：結束編輯、面板換成那張的遮罩 */
+const _selectPhotoNoMask=selectPhoto;
+selectPhoto=function(i){ if(maskSel>=0){ maskSel=-1; maskCreating=null; mkOv.style.display='none'; } _selectPhotoNoMask(i); syncMaskPanel(); };
+const _removePhotoNoMask=removePhoto;
+removePhoto=function(i){ maskSel=-1; maskCreating=null; mkOv.style.display='none'; _removePhotoNoMask(i); syncMaskPanel(); };
+syncMaskPanel();
 </script>
 <script>
 if('serviceWorker' in navigator && location.protocol.startsWith('http')){

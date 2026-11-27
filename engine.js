@@ -1193,6 +1193,7 @@ function pipeline(sourceImgData, settings, seed, withFrame, srcCanvas, meta){
   c.putImageData(copy,0,0);
   applyGradeDetail(work,settings.grade);
   }
+  applyMasks(work,settings.masks);   /* v6.5 局部調整 */
   const k=o.strength/100;
   const rng=mulberry32(seed||12345);
   applySoft(work,o.soft*k);
@@ -1248,7 +1249,7 @@ function prepareSource(photo,maxSide){
 /* ── 輸出 ── */
 function isNoOp(st){
   return st.opts.strength===0 && gradeNeutral(st.grade) && st.deco.frame==='none' && !st.deco.dateOn
-    && st.crop.aspect==='orig' && st.crop.angle===0 && st.crop.rot90===0;
+    && st.crop.aspect==='orig' && st.crop.angle===0 && st.crop.rot90===0 && !masksActive(st.masks);
 }
 /* 全解析度輸出（一律走 CPU）。frameNo＝邊框上印的張數 */
 function renderFullCanvas(photo,frameNo){
@@ -1265,6 +1266,7 @@ function renderFullCanvas(photo,frameNo){
   gradePixelPass(copy,photo.settings.grade);
   c.putImageData(copy,0,0);
   applyGradeDetail(work,photo.settings.grade);
+  applyMasks(work,photo.settings.masks);   /* v6.5 局部調整 */
   const k=o.strength/100;
   const rng=mulberry32(photo.seed||12345);
   applySoft(work,o.soft*k);
@@ -1277,6 +1279,164 @@ function renderFullCanvas(photo,frameNo){
     drawDateStamp(c,work.width,work.height,resolveDate(photo,photo.settings.deco));
   }
   return addFrame(work,photo.settings.deco,frameNo||1);
+}
+
+/* ════════════════════════════════════════
+   v6.5 局部調整（遮罩）
+   settings.masks = [{id, type, on, invert, adj:{exp,contrast,hi,sh,temp,tint,sat,clar}, …幾何}]
+   幾何一律用 0～1 的相對座標（相對裁切後的照片），預覽／半解析／全解析都對得上：
+   - linear：{x0,y0,x1,y1}  起點那側＝完整效果，終點那側＝沒效果，中間平滑過渡
+   - radial：{cx,cy,rx,ry,feather}  rx 相對寬、ry 相對高；feather 0～100（邊緣漸層佔半徑的比例）
+   - brush ：{strokes:[{r,erase,pts:[[x,y],…]}], feather, flow}  r＝筆刷半徑（相對照片長邊）
+   套用位置：底片濾鏡＋全域調色＋細節 之後、柔焦/光暈/漏光/顆粒 之前（質感蓋在整張上，像真的底片）
+   遮罩屬於單張照片：不放進設定碼、不跟著「套用到其他照片」（跟裁切一樣）
+════════════════════════════════════════ */
+const MASK_ADJ=[
+  {id:'exp',      name:'曝光'},
+  {id:'contrast', name:'對比'},
+  {id:'hi',       name:'亮部'},
+  {id:'sh',       name:'陰影'},
+  {id:'temp',     name:'色溫'},
+  {id:'tint',     name:'色調'},
+  {id:'sat',      name:'飽和度'},
+  {id:'clar',     name:'清晰度'},
+];
+function defaultMaskAdj(){ const a={}; MASK_ADJ.forEach(d=>a[d.id]=0); return a; }
+function maskHasEffect(m){ return !!(m && m.on!==false && m.adj && MASK_ADJ.some(d=>m.adj[d.id])); }
+function masksActive(masks){ return !!(masks && masks.some(maskHasEffect)); }
+
+/* ── 範圍（alpha 0～1，每個像素一格）── */
+const _maskAlphaCache=new Map();
+function _maskGeomKey(m){
+  return JSON.stringify([m.type,m.invert?1:0,m.x0,m.y0,m.x1,m.y1,m.cx,m.cy,m.rx,m.ry,m.feather,m.flow,m.strokes]);
+}
+function maskAlpha(m,W,H){
+  const key=W+'x'+H+'|'+_maskGeomKey(m);
+  const hit=_maskAlphaCache.get(key);
+  if(hit){ _maskAlphaCache.delete(key); _maskAlphaCache.set(key,hit); return hit; }
+  const A=new Float32Array(W*H);
+  if(m.type==='linear'){
+    const x0=m.x0*W, y0=m.y0*H, dx=m.x1*W-x0, dy=m.y1*H-y0, L2=(dx*dx+dy*dy)||1;
+    for(let y=0,i=0;y<H;y++){
+      const py=(y+0.5-y0)*dy;
+      for(let x=0;x<W;x++,i++){
+        let t=((x+0.5-x0)*dx+py)/L2; t=t<0?0:t>1?1:t;
+        A[i]=1-t*t*(3-2*t);
+      }
+    }
+  }else if(m.type==='radial'){
+    const cx=m.cx*W, cy=m.cy*H, rx=Math.max(1,m.rx*W), ry=Math.max(1,m.ry*H);
+    const f=Math.min(1,Math.max(0.01,(m.feather==null?50:m.feather)/100)), inner=1-f;
+    for(let y=0,i=0;y<H;y++){
+      const v=(y+0.5-cy)/ry, v2=v*v;
+      for(let x=0;x<W;x++,i++){
+        const u=(x+0.5-cx)/rx;
+        let t=(Math.sqrt(u*u+v2)-inner)/f; t=t<0?0:t>1?1:t;
+        A[i]=1-t*t*(3-2*t);
+      }
+    }
+  }else if(m.type==='brush'){
+    /* 所有筆畫先畫成硬邊（塗＝加、擦＝減），再整張模糊一次當羽化，最後乘上強度 */
+    const c=document.createElement('canvas'); c.width=W; c.height=H;
+    const x=c.getContext('2d');
+    const long=Math.max(W,H);
+    x.lineCap='round'; x.lineJoin='round'; x.strokeStyle='#fff'; x.fillStyle='#fff';
+    for(const s of (m.strokes||[])){
+      const pts=s.pts||[]; if(!pts.length) continue;
+      const r=Math.max(0.5,s.r*long);
+      x.globalCompositeOperation=s.erase?'destination-out':'source-over';
+      if(pts.length===1){ x.beginPath(); x.arc(pts[0][0]*W,pts[0][1]*H,r,0,7); x.fill(); continue; }
+      x.lineWidth=r*2;
+      x.beginPath(); x.moveTo(pts[0][0]*W,pts[0][1]*H);
+      for(let k=1;k<pts.length;k++) x.lineTo(pts[k][0]*W,pts[k][1]*H);
+      x.stroke();
+    }
+    x.globalCompositeOperation='source-over';
+    const fe=(m.feather==null?50:m.feather)/100;
+    const src=fe>0.02 ? makeBlurred(c,Math.max(2,fe*0.04*long)) : c;
+    const d=src.getContext('2d').getImageData(0,0,W,H).data;
+    const flow=Math.min(1,Math.max(0,(m.flow==null?100:m.flow)/100));
+    for(let i=0;i<A.length;i++) A[i]=d[i*4+3]/255*flow;
+  }
+  if(m.invert) for(let i=0;i<A.length;i++) A[i]=1-A[i];
+  _maskAlphaCache.set(key,A);
+  if(_maskAlphaCache.size>16) _maskAlphaCache.delete(_maskAlphaCache.keys().next().value);
+  return A;
+}
+
+/* ── 遮罩內的色彩調整：烘焙成 33³ LUT（跟全域調色同一套 OKLab 做法）── */
+function _lin2oklab(r,g,b){
+  const l=Math.cbrt(0.4122214708*r+0.5363325363*g+0.0514459929*b);
+  const m=Math.cbrt(0.2119034982*r+0.6806995451*g+0.1073969566*b);
+  const s=Math.cbrt(0.0883024619*r+0.2817188376*g+0.6299787005*b);
+  return [0.2104542553*l+0.7936177850*m-0.0040720468*s,
+          1.9779984951*l-2.4285922050*m+0.4505937099*s,
+          0.0259040371*l+0.7827717662*m-0.8086757660*s];
+}
+const _maskLutCache=new Map();
+function bakeMaskLUT(a){
+  const key=MASK_ADJ.map(d=>+a[d.id]||0).join(',');
+  const hit=_maskLutCache.get(key); if(hit) return hit;
+  const N=33, N1=N-1, data=new Float32Array(N*N*N*3), out=[0,0,0];
+  const ev=Math.pow(2,(+a.exp||0)/100*2);              /* 曝光 ±2 檔（線性光乘倍率） */
+  const ct=(+a.contrast||0)/100, hi=(+a.hi||0)/100, sh=(+a.sh||0)/100;
+  const tp=(+a.temp||0)/100, tn=(+a.tint||0)/100, sat=1+(+a.sat||0)/100;
+  for(let z=0,o=0;z<N;z++)for(let y=0;y<N;y++)for(let x=0;x<N;x++,o+=3){
+    const lab=_lin2oklab(_s2l(x/N1)*ev,_s2l(y/N1)*ev,_s2l(z/N1)*ev);
+    let L=lab[0], A=lab[1], B=lab[2];
+    if(sh){ const w=Math.max(0,1-L/0.75); L+=sh*0.2*w*w; }                 /* 陰影：只動暗部 */
+    if(hi){ const w=Math.max(0,(L-0.25)/0.75); L+=hi*0.2*w*w; }            /* 亮部：只動亮部 */
+    if(ct) L=0.5+(L-0.5)*(1+ct*0.5);                                        /* 對比：以中間調為軸 */
+    if(tp) B+=tp*0.045;                                                     /* 色溫：藍↔黃 */
+    if(tn) A+=tn*0.04;                                                      /* 色調：綠↔洋紅 */
+    A*=sat; B*=sat;
+    L=L<0?0:L>1?1:L;
+    oklab2rgbMapped(L,A,B,out);
+    data[o]=out[0]; data[o+1]=out[1]; data[o+2]=out[2];
+  }
+  const lut={size:N,data};
+  _maskLutCache.set(key,lut);
+  if(_maskLutCache.size>12) _maskLutCache.delete(_maskLutCache.keys().next().value);
+  return lut;
+}
+
+/* ── 套用全部遮罩（就地改 canvas）── */
+function applyMasks(canvas,masks){
+  const list=(masks||[]).filter(maskHasEffect);
+  if(!list.length) return;
+  const W=canvas.width, H=canvas.height, c=canvas.getContext('2d');
+  const img=c.getImageData(0,0,W,H), d=img.data;
+  let blurD=null;
+  if(list.some(m=>m.adj.clar)){
+    const R=detailRadii(W,H);
+    blurD=makeBlurred(canvas,R.clar).getContext('2d').getImageData(0,0,W,H).data;
+  }
+  for(const m of list){
+    const A=maskAlpha(m,W,H), lut=bakeMaskLUT(m.adj), N=lut.size, NN=N*N, L=lut.data, N1=N-1, s=N1/255;
+    const kc=(+m.adj.clar||0)/100*0.9;
+    for(let p=0,i=0;p<A.length;p++,i+=4){
+      const a=A[p]; if(a<0.002) continue;
+      const r0=d[i], g0=d[i+1], b0=d[i+2];
+      const x=r0*s, y=g0*s, z=b0*s;
+      const x0=x|0,y0=y|0,z0=z|0;
+      const x1=x0<N1?x0+1:N1, y1=y0<N1?y0+1:N1, z1=z0<N1?z0+1:N1;
+      const fx=x-x0,fy=y-y0,fz=z-z0, gx=1-fx,gy=1-fy,gz=1-fz;
+      const i000=(z0*NN+y0*N+x0)*3, i100=(z0*NN+y0*N+x1)*3, i010=(z0*NN+y1*N+x0)*3, i110=(z0*NN+y1*N+x1)*3;
+      const i001=(z1*NN+y0*N+x0)*3, i101=(z1*NN+y0*N+x1)*3, i011=(z1*NN+y1*N+x0)*3, i111=(z1*NN+y1*N+x1)*3;
+      const w000=gx*gy*gz,w100=fx*gy*gz,w010=gx*fy*gz,w110=fx*fy*gz,w001=gx*gy*fz,w101=fx*gy*fz,w011=gx*fy*fz,w111=fx*fy*fz;
+      let nr=(L[i000]*w000+L[i100]*w100+L[i010]*w010+L[i110]*w110+L[i001]*w001+L[i101]*w101+L[i011]*w011+L[i111]*w111)*255;
+      let ng=(L[i000+1]*w000+L[i100+1]*w100+L[i010+1]*w010+L[i110+1]*w110+L[i001+1]*w001+L[i101+1]*w101+L[i011+1]*w011+L[i111+1]*w111)*255;
+      let nb=(L[i000+2]*w000+L[i100+2]*w100+L[i010+2]*w010+L[i110+2]*w110+L[i001+2]*w001+L[i101+2]*w101+L[i011+2]*w011+L[i111+2]*w111)*255;
+      if(kc && blurD){
+        /* 清晰度：中間調的局部對比（跟原圖的模糊版相減） */
+        const Y=0.299*r0+0.587*g0+0.114*b0, Yb=0.299*blurD[i]+0.587*blurD[i+1]+0.114*blurD[i+2];
+        const t=Y/127.5-1, dl=(Y-Yb)*kc*(1-t*t);
+        nr+=dl; ng+=dl; nb+=dl;
+      }
+      d[i]=r0+(nr-r0)*a; d[i+1]=g0+(ng-g0)*a; d[i+2]=b0+(nb-b0)*a;
+    }
+  }
+  c.putImageData(img,0,0);
 }
 
 /* ── 設定碼（手機版、電腦版共用同一格式） ── */

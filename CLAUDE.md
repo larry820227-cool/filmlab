@@ -16,6 +16,13 @@ https://larry820227-cool.github.io/filmlab/
 - `sw.js`（手機版，CACHE `filmlab-vNN`）、`pro/sw.js`（電腦版，CACHE `filmlab-pro-vNN`）：各管各的 scope，**清舊快取只清自己前綴的**（Cache Storage 是全網域共用）
 - `luts.zip`：同網域的 LUT 包（33grid，照片模擬用），兩版共用，IndexedDB 快取也共用。不要改回 GitHub Releases（會被 CORS 擋）
 - `manifest.json`、`pro/manifest.json`、`icon-192.png`、`icon-512.png`
+- `tests/`：本機測試腳本（回歸比對、遮罩、效能），用法見 `tests/README.md`
+
+## 局部遮罩（v6.5）
+- 資料：`settings.masks=[{id,type,on,invert,adj:{exp,contrast,hi,sh,temp,tint,sat,clar},…幾何}]`，幾何用 0～1 相對座標（相對裁切後的照片）：linear `{x0,y0,x1,y1}`、radial `{cx,cy,rx,ry,feather}`、brush `{strokes:[{r,erase,pts}],feather,flow,size}`
+- **遮罩屬於單張照片**（跟裁切一樣）：不進設定碼、不跟著「套用勾選/全部」；`isNoOp` 會把有效果的遮罩算進去
+- 電腦版編輯遮罩時預覽不加邊框（`frameOn`），疊圖 `#maskOv` 畫紅色範圍與控制點；`render`/`selectPhoto`/`removePhoto` 在遮罩程式裡被包一層
+- 遮罩調整是 33³ LUT（OKLab）＋清晰度；GPU 預覽與 CPU 輸出平均差約 0.3，多個遮罩疊到接近爆白時少數像素預覽最多差約 20（輸出不受影響）
 
 ## 發版檢查表
 1. 改了 `engine.js` → 兩個 index.html 的 `engine.js?v=NN` 和兩個 sw.js 的 ASSETS 裡的 `?v=NN` 一起加一
@@ -24,6 +31,7 @@ https://larry820227-cool.github.io/filmlab/
 4. 只動介面的修改，只改那一版的 index.html；兩版邏輯本來就不同，不要硬抽共用介面
 
 ## 版本
+- v6.5（2026-11-27）：電腦版局部調整（遮罩）：線性漸層／放射狀／筆刷，每個遮罩有曝光/對比/亮部/陰影/色溫/色調/飽和度/清晰度。算圖在 engine.js（`maskAlpha`、`bakeMaskLUT`、`applyMasks`），套在全域調色＋細節之後、柔焦/光暈/顆粒之前；預覽與下載同一套 CPU 程式（逐像素相同）。手機版介面還沒做
 - v6.4（2026-11-27）：修「拖曳後放手畫面跳一下」。render 依完整畫質耗時自動決定要不要降半解析度（`FAST_BUDGET` 40ms，一次拖曳只切一次）；降解析度時 `pipeline(...,{finishAt})` 只有色彩用半解析度，顆粒/灰塵/暗角/日期/邊框放大後照完整尺寸畫，光暈擴散照完整尺寸算（`applyBloom` 的 ref），預覽不再用 `GRADE_FAST` 粗 LUT。放手跳動平均差從 5.7～7.6/255 降到約 1（清晰度 4.6，半解析細節本質差異）
 - v6.3（2026-11-27）：拆成手機版／電腦版＋共用 engine.js。拆版前後輸出逐像素相同（5 組設定含 LUT/全套調色/三種邊框/日期，下載與 GPU 預覽都比過）
 - v6.2 以前是單一 index.html。v6.x 新增：
@@ -64,11 +72,12 @@ https://larry820227-cool.github.io/filmlab/
    - Google Fonts 的 `<link>` 要加 `crossorigin`（v6.3 電腦版已加）
    - 先在 16-bit 線性資料做 RAW 顯影（曝光、相機白平衡為起點、亮部復原），再轉 8-bit 接現有管線
    - 富士 X-Trans（.RAF）要用真的檔案測試，請向擁有者要範例檔
-4. 復原/重做、自動保存（目前重新整理就會遺失照片與調整）
+4. 手機版局部遮罩介面（引擎已共用，只差手指操作的介面）
+5. 復原/重做、自動保存（目前重新整理就會遺失照片與調整）
 
 ## 已知限制
 - 拖曳時仍不夠順：每格最貴的是 `applyBloom`（約 50～120ms，讀回像素）與 `applyGradeDetail`（CPU 約 150ms）。要像 Lightroom 一樣順，要把光暈/柔焦/局部亮暗/清晰度整段搬到 GPU，且維持與 CPU 下載輸出一致
 - 效能量測：無頭 Edge 預設是軟體 GPU（swiftshader），數字會失真；量速度要加 `--use-angle=d3d11` 用實體顯示卡
 - 8-bit 管線（JPEG），大幅拉亮暗部可能有色階斷層
-- 沒有局部遮罩、去除雜物、降噪、鏡頭校正
+- 沒有自動選天空/人物、去除雜物、降噪、鏡頭校正；手機版還沒有遮罩介面
 - 輸出不保留 EXIF
