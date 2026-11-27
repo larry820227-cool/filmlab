@@ -379,13 +379,63 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   .m-minor summary{padding:7px 12px;font-size:11px;color:var(--ink-dim);letter-spacing:.06em;cursor:pointer}
   .m-minor .inner{padding:6px 10px 8px}
   .m-compact .btn{font-size:11px !important;padding:6px 8px !important}
+
+  /* ══ v6.0 調色分頁 ══ */
+  .h2-sub{font-size:11px;color:var(--ink-dim);font-weight:400;margin-left:6px}
+  .gr-seg{display:flex;gap:4px;background:var(--panel-2);border-radius:12px;padding:3px}
+  .gr-seg button{flex:1;background:none;border:none;font-family:inherit;font-size:13px;color:var(--ink-dim);
+    padding:7px 0;border-radius:9px;cursor:pointer;position:relative}
+  .gr-seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(150,105,55,.18)}
+  .gr-seg button.mod::after,.gr-chan button.mod::after,.mobile-tabbar button.mod .ic::after{content:'';position:absolute;top:4px;right:6px;
+    width:5px;height:5px;border-radius:50%;background:var(--fuji-green)}
+  .mobile-tabbar button .ic{position:relative}
+  .mobile-tabbar button.mod .ic::after{top:-1px;right:-6px}
+  .gr-sub{display:none}
+  .gr-sub.on{display:block}
+  .g-row{display:grid;grid-template-columns:4.6em 1fr 2.8em;align-items:center;gap:8px;min-height:34px}
+  .g-name{font-size:12.5px;color:var(--ink-dim);user-select:none;-webkit-user-select:none;cursor:pointer;white-space:nowrap}
+  .g-row.mod .g-name{color:var(--ink)}
+  .g-val{font-family:var(--mono);font-size:12px;text-align:right;color:var(--ink-dim)}
+  .g-row.mod .g-val{color:var(--fuji-green)}
+  .gr-curve-wrap{display:flex;gap:10px;align-items:flex-start}
+  #curveCv{width:min(100%,250px);aspect-ratio:1;touch-action:none;border-radius:8px;cursor:crosshair;flex:0 1 auto}
+  #curveCv.del{opacity:.45}
+  .gr-chan{display:flex;flex-direction:column;gap:6px;flex:1;min-width:58px}
+  .gr-chan button{position:relative;font-family:inherit;font-size:12.5px;padding:7px 4px;border-radius:10px;
+    border:1.5px dashed var(--line);background:transparent;color:var(--ink-dim);cursor:pointer}
+  .gr-chan button.on{border-style:solid;border-color:var(--ink);color:var(--ink);background:var(--panel-2)}
+  .gr-chan .c-r.on{border-color:#d9534f;color:#d9534f}
+  .gr-chan .c-g.on{border-color:#4f9a5b;color:#4f9a5b}
+  .gr-chan .c-b.on{border-color:#4a78c2;color:#4a78c2}
+  .gr-chan .gr-ghost{border-style:solid;border-color:transparent;text-decoration:underline;font-size:11.5px}
+  .gr-quick{display:flex;gap:6px;align-items:center;margin-top:8px;font-size:12px;color:var(--ink-dim)}
+  .gr-quick button{font-family:inherit;font-size:12px;padding:5px 10px;border-radius:14px;border:1.5px dashed var(--line);
+    background:transparent;color:var(--ink);cursor:pointer}
+  .gr-dots{display:flex;justify-content:space-between;gap:4px;padding:2px 2px 8px}
+  .g-dot{width:30px;height:30px;border-radius:50%;border:3px solid var(--panel);box-shadow:0 0 0 1.5px var(--line);
+    cursor:pointer;position:relative;padding:0}
+  .g-dot.on{box-shadow:0 0 0 2.5px var(--ink);transform:scale(1.08)}
+  .g-dot.mod::after{content:'';position:absolute;bottom:-9px;left:50%;margin-left:-2.5px;width:5px;height:5px;border-radius:50%;background:var(--fuji-green)}
+  .g-band{font-size:12px;color:var(--ink-dim);margin:2px 0 4px}
+  .gr-cg-wrap{display:flex;gap:12px;align-items:center}
+  #wheelCv{width:min(58%,190px);aspect-ratio:1;touch-action:none;cursor:pointer;flex:0 0 auto}
+  .gr-zone{flex:1}
+  .gr-tip{font-size:11px;color:var(--ink-dim);margin-left:8px}
+  .g-row input[type=range]{height:6px}
+  @media(max-width:940px){
+    .gr-seg button{font-size:13.5px;padding:8px 0}
+    #curveCv{width:min(62vw,230px)}
+    .g-row{min-height:38px}
+  }
+  .gpu-badge{font-family:var(--mono);font-size:10px;padding:2px 7px;border-radius:9px;margin-left:4px;
+    border:1px dashed var(--line);background:transparent;color:var(--ink-dim);cursor:pointer;vertical-align:middle}
 </style>
 </head>
 <body>
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v5.9</span></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v6.2</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY</div>
 </header>
 
@@ -470,6 +520,37 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       <button class="btn btn-second btn-mini" id="saveDefBtn" style="font-size:11px;padding:6px 8px">⭐ 存預設</button>
       <button class="btn btn-ghost btn-mini" id="resetDefBtn" style="font-size:11px;padding:6px 8px">還原</button>
     </div>
+    </div><div class="tab-panel" data-tab="grade">
+    <div class="pc-only"><h2>調色 <span class="h2-sub">Lightroom 式</span></h2></div>
+    <div class="gr-seg" id="grSeg">
+      <button data-sub="light" class="on">光線</button><button data-sub="curve">曲線</button><button data-sub="mix">混色</button><button data-sub="cg">分級</button><button data-sub="detail">細節</button>
+    </div>
+    <div class="gr-sub on" data-sub="light"><div id="grLight"></div></div>
+    <div class="gr-sub" data-sub="curve">
+      <div class="gr-curve-wrap">
+        <canvas id="curveCv" width="520" height="520"></canvas>
+        <div class="gr-chan" id="grChan">
+          <button data-ch="rgb" class="on">RGB</button><button data-ch="r" class="c-r">紅</button><button data-ch="g" class="c-g">綠</button><button data-ch="b" class="c-b">藍</button>
+          <button id="curveReset" class="gr-ghost">重設</button>
+        </div>
+      </div>
+      <div class="gr-quick"><span>快速：</span><button data-quick="fade">褪色</button><button data-quick="scurve">S 曲線</button><button data-quick="matte">霧面</button></div>
+      <div class="note">點空白處加點・拖曳調整・把點拖出框外刪除</div>
+    </div>
+    <div class="gr-sub" data-sub="mix">
+      <div class="gr-dots" id="grDots"></div>
+      <div id="grMix"></div>
+    </div>
+    <div class="gr-sub" data-sub="cg">
+      <div class="gr-cg-wrap">
+        <canvas id="wheelCv" width="360" height="360"></canvas>
+        <div class="gr-chan gr-zone" id="grZone"><button data-z="hi">亮部</button><button data-z="mid">中間調</button><button data-z="sh" class="on">陰影</button></div>
+      </div>
+      <div id="grCg"></div>
+    </div>
+    <div class="gr-sub" data-sub="detail"><div id="grDetail"></div></div>
+    <div class="btn-row m-compact"><button class="btn btn-ghost btn-mini" id="gradeResetAll" style="font-size:11px;padding:6px 8px">全部調色重設</button>
+      <span class="gr-tip">連點參數名稱兩下＝歸零</span></div>
     </div><div class="tab-panel" data-tab="frame">
     <div>
       <h2>邊框與日期</h2>
@@ -579,6 +660,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   <button data-tab="crop"><span class="ic">✂️</span>裁切</button>
   <button data-tab="film" class="active"><span class="ic">🎞</span>濾鏡</button>
   <button data-tab="adjust"><span class="ic">⚙︎</span>調整</button>
+  <button data-tab="grade"><span class="ic">🎨</span>調色</button>
   <button data-tab="frame"><span class="ic">🖼</span>邊框</button>
   <button data-tab="export"><span class="ic">⬇</span>輸出</button>
 </nav>
@@ -609,7 +691,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
 <script>
 /* ════════════════════════════════════════
-   FILM LAB v5
+   FILM LAB v6.2（v5 基礎 + Lightroom 式調色 + GPU 預覽 + 局部亮部陰影）
    新增：日期戳章(7段顯示) / 漏光(種子隨機) /
    底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
 ════════════════════════════════════════ */
@@ -698,6 +780,583 @@ const fileInput=$('fileInput'), lutInput=$('lutInput');
 const origBadge=$('origBadge'), dlOne=$('dlOne'), dlAll=$('dlAll');
 const progressEl=$('progress'), errBox=$('errBox');
 
+/* ════════════════════════════════════════
+   FILM LAB v6.0 調色引擎（Lightroom 式）
+   光線：亮部/陰影/白色/黑色/自然飽和度
+   曲線：RGB + 紅綠藍分通道（單調三次曲線）
+   混色：8 色相 × 色相/飽和度/明度（OKLCh 空間）
+   分級：陰影/中間調/亮部 三色輪 + 混合/平衡
+   細節：清晰度/紋理/去朦朧（局部對比）
+   全域調整會先「烘焙」成一顆 33³ 3D LUT，
+   所以參數再多，每個像素也只要查一次表。
+════════════════════════════════════════ */
+const HSL_BANDS=[
+  {id:'red',    name:'紅',  rgb:[1,0,0]},
+  {id:'orange', name:'橙',  rgb:[1,.5,0]},
+  {id:'yellow', name:'黃',  rgb:[1,1,0]},
+  {id:'green',  name:'綠',  rgb:[0,1,0]},
+  {id:'aqua',   name:'青',  rgb:[0,1,1]},
+  {id:'blue',   name:'藍',  rgb:[0,0,1]},
+  {id:'purple', name:'紫',  rgb:[.5,0,1]},
+  {id:'magenta',name:'洋紅',rgb:[1,0,1]},
+];
+function defaultGrade(){
+  const hsl={}; HSL_BANDS.forEach(b=>hsl[b.id]=[0,0,0]);
+  const id=()=>[[0,0],[255,255]];
+  return { hi:0, sh:0, wh:0, bl:0, vib:0, clar:0, tex:0, dehaze:0,
+    curve:{rgb:id(), r:id(), g:id(), b:id()},
+    hsl, cg:{ sh:[220,0,0], mid:[40,0,0], hi:[45,0,0], blend:50, bal:0 } };
+}
+/* 舊照片/舊設定碼沒有 grade → 補齊；新版多的欄位也補齊 */
+function normGrade(g){
+  const d=defaultGrade();
+  if(!g||typeof g!=='object') return d;
+  ['hi','sh','wh','bl','vib','clar','tex','dehaze'].forEach(k=>{ if(typeof g[k]==='number') d[k]=g[k]; });
+  if(g.curve) ['rgb','r','g','b'].forEach(k=>{
+    const c=g.curve[k];
+    if(Array.isArray(c)&&c.length>=2) d.curve[k]=c.map(p=>[+p[0],+p[1]]).sort((a,b)=>a[0]-b[0]);
+  });
+  if(g.hsl) HSL_BANDS.forEach(b=>{ const v=g.hsl[b.id]; if(Array.isArray(v)&&v.length===3) d.hsl[b.id]=v.map(Number); });
+  if(g.cg){
+    ['sh','mid','hi'].forEach(z=>{ const v=g.cg[z]; if(Array.isArray(v)&&v.length===3) d.cg[z]=v.map(Number); });
+    if(typeof g.cg.blend==='number') d.cg.blend=g.cg.blend;
+    if(typeof g.cg.bal==='number') d.cg.bal=g.cg.bal;
+  }
+  return d;
+}
+function G(st){ if(!st.grade||!st.grade.curve) st.grade=normGrade(st.grade); return st.grade; }
+function curveIsIdentity(c){ return c.length===2 && c[0][0]===0&&c[0][1]===0&&c[1][0]===255&&c[1][1]===255; }
+function gradeGlobalNeutral(g){
+  if(!g) return true;
+  if(g.wh||g.bl||g.vib) return false;
+  for(const k of ['rgb','r','g','b']) if(!curveIsIdentity(g.curve[k])) return false;
+  for(const b of HSL_BANDS){ const v=g.hsl[b.id]; if(v[0]||v[1]||v[2]) return false; }
+  for(const z of ['sh','mid','hi']){ const v=g.cg[z]; if(v[1]||v[2]) return false; }
+  return true;
+}
+function gradeDetailNeutral(g){ return !g || (!g.clar && !g.tex && !g.dehaze && !g.hi && !g.sh); }
+function gradeNeutral(g){ return gradeGlobalNeutral(g) && gradeDetailNeutral(g); }
+
+/* ── 色彩空間 ── */
+const _S2L_T=new Float32Array(4097);
+for(let i=0;i<=4096;i++){ const v=i/4096; _S2L_T[i]=v<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4); }
+function _s2l(v){
+  if(v<=0) return v/12.92;
+  if(v>=1) return Math.pow((v+0.055)/1.055,2.4);
+  const x=v*4096, i=x|0; return _S2L_T[i]+(_S2L_T[i+1]-_S2L_T[i])*(x-i);
+}
+function _l2s(v){ return v<=0 ? 0 : v<=0.0031308 ? v*12.92 : 1.055*Math.pow(v,1/2.4)-0.055; }
+function rgb2oklab(r,g,b){
+  r=_s2l(r); g=_s2l(g); b=_s2l(b);
+  const l=Math.cbrt(0.4122214708*r+0.5363325363*g+0.0514459929*b);
+  const m=Math.cbrt(0.2119034982*r+0.6806995451*g+0.1073969566*b);
+  const s=Math.cbrt(0.0883024619*r+0.2817188376*g+0.6299787005*b);
+  return [0.2104542553*l+0.7936177850*m-0.0040720468*s,
+          1.9779984951*l-2.4285922050*m+0.4505937099*s,
+          0.0259040371*l+0.7827717662*m-0.8086757660*s];
+}
+/* 回傳「線性」RGB（未截斷），方便判斷是否超出色域 */
+function oklab2lin(L,a,b){
+  const l_=L+0.3963377774*a+0.2158037573*b;
+  const m_=L-0.1055613458*a-0.0638541728*b;
+  const s_=L-0.0894841775*a-1.2914855480*b;
+  const l=l_*l_*l_, m=m_*m_*m_, s=s_*s_*s_;
+  return [ 4.0767416621*l-3.3077115913*m+0.2309699292*s,
+          -1.2684380046*l+2.6097574011*m-0.3413193965*s,
+          -0.0041960863*l-0.7034186147*m+1.7076147010*s];
+}
+function _inGamut(c){ const e=0.0005; return c[0]>=-e&&c[0]<=1+e&&c[1]>=-e&&c[1]<=1+e&&c[2]>=-e&&c[2]<=1+e; }
+/* 超出色域時保留亮度與色相、只降彩度（避免硬截斷造成色偏） */
+function oklab2rgbMapped(L,a,b,out){
+  let c=oklab2lin(L,a,b);
+  if(!_inGamut(c) && L>0 && L<1){
+    let lo=0, hi=1;
+    for(let i=0;i<10;i++){
+      const mid=(lo+hi)/2;
+      if(_inGamut(oklab2lin(L,a*mid,b*mid))) lo=mid; else hi=mid;
+    }
+    c=oklab2lin(L,a*lo,b*lo);
+  }
+  out[0]=Math.min(1,Math.max(0,_l2s(c[0])));
+  out[1]=Math.min(1,Math.max(0,_l2s(c[1])));
+  out[2]=Math.min(1,Math.max(0,_l2s(c[2])));
+  return out;
+}
+function _hsv2rgb(h){ /* 色輪用：H 0-360，S=V=1 */
+  h=((h%360)+360)%360/60;
+  const x=1-Math.abs(h%2-1);
+  return h<1?[1,x,0]:h<2?[x,1,0]:h<3?[0,1,x]:h<4?[0,x,1]:h<5?[x,0,1]:[1,0,x];
+}
+const _smooth=(a,b,x)=>{ const t=Math.min(1,Math.max(0,(x-a)/(b-a))); return t*t*(3-2*t); };
+
+/* 8 個色相中心（以 OKLCh 色相角計，啟動時算一次） */
+const HSL_CENTERS=HSL_BANDS.map(b=>{
+  const [,a,bb]=rgb2oklab(...b.rgb);
+  let h=Math.atan2(bb,a)*180/Math.PI; if(h<0)h+=360;
+  return h;
+});
+
+/* ── 曲線：Fritsch–Carlson 單調三次插值，不會產生「回勾」 ── */
+function curveTable(pts){
+  const t=new Float32Array(256);
+  const P=pts.slice().sort((a,b)=>a[0]-b[0]);
+  const n=P.length, xs=P.map(p=>p[0]), ys=P.map(p=>p[1]);
+  if(n<2){ for(let i=0;i<256;i++)t[i]=i/255; return t; }
+  const d=[], m=new Array(n);
+  for(let i=0;i<n-1;i++) d[i]=(ys[i+1]-ys[i])/Math.max(1e-6,xs[i+1]-xs[i]);
+  m[0]=d[0]; m[n-1]=d[n-2];
+  for(let i=1;i<n-1;i++) m[i]=(d[i-1]*d[i]<=0)?0:(d[i-1]+d[i])/2;
+  for(let i=0;i<n-1;i++){
+    if(d[i]===0){ m[i]=0; m[i+1]=0; continue; }
+    const a=m[i]/d[i], b=m[i+1]/d[i], s=a*a+b*b;
+    if(s>9){ const tau=3/Math.sqrt(s); m[i]=tau*a*d[i]; m[i+1]=tau*b*d[i]; }
+  }
+  let seg=0;
+  for(let x=0;x<256;x++){
+    let y;
+    if(x<=xs[0]) y=ys[0];
+    else if(x>=xs[n-1]) y=ys[n-1];
+    else{
+      while(seg<n-2 && x>xs[seg+1]) seg++;
+      const h=xs[seg+1]-xs[seg], u=(x-xs[seg])/h;
+      const u2=u*u, u3=u2*u;
+      y=(2*u3-3*u2+1)*ys[seg]+(u3-2*u2+u)*h*m[seg]+(-2*u3+3*u2)*ys[seg+1]+(u3-u2)*h*m[seg+1];
+    }
+    t[x]=Math.min(1,Math.max(0,y/255));
+  }
+  return t;
+}
+function _lookup(tab,v){ /* v: 0..1 浮點 */
+  const x=Math.min(255,Math.max(0,v*255)), i=x|0, f=x-i;
+  return i>=255 ? tab[255] : tab[i]+(tab[i+1]-tab[i])*f;
+}
+
+/* ── 光線：作用在 OKLab 亮度上的色調曲線（強制單調） ── */
+function toneTable(g){
+  const N=1024, t=new Float32Array(N+1);
+  const bell=(x,c,w)=>{ const u=(x-c)/w; return u*u<1?(1-u*u)*(1-u*u):0; };
+  let prev=0;
+  for(let i=0;i<=N;i++){
+    const L=i/N;
+    let v=L;
+    v+=g.bl/100*0.09*(1-_smooth(0,0.38,L));
+    v+=g.wh/100*0.09*_smooth(0.62,1,L);
+    v=Math.min(1,Math.max(0,v));
+    if(v<prev) v=prev;            /* 不允許亮度反轉 */
+    t[i]=prev=v;
+  }
+  return t;
+}
+
+/* ── 把全部全域調整烘焙成 3D LUT ── */
+const GRADE_LUT_N=33, GRADE_LUT_FAST_N=17;
+let GRADE_FAST=false;            /* 拖曳中：用較粗的 LUT 換速度，放開後自動補回 */
+let _gradeLutKey='', _gradeLut=null;
+function gradeKey(g){
+  return JSON.stringify([g.wh,g.bl,g.vib,g.curve,g.hsl,g.cg]);
+}
+function bakeGradeLUT(g,N){
+  N=N||GRADE_LUT_N;
+  const key=N+'|'+gradeKey(g);
+  if(key===_gradeLutKey && _gradeLut) return _gradeLut;
+  const N1=N-1;
+  const data=new Float32Array(N*N*N*3);
+  const tone=toneTable(g), toneOn=!!(g.wh||g.bl);
+  const cR=curveTable(g.curve.rgb), cr=curveTable(g.curve.r), cg_=curveTable(g.curve.g), cb=curveTable(g.curve.b);
+  const curveOn=!['rgb','r','g','b'].every(k=>curveIsIdentity(g.curve[k]));
+  const bands=HSL_BANDS.map(b=>g.hsl[b.id]);
+  const hslOn=bands.some(v=>v[0]||v[1]||v[2]);
+  /* 依色相角排序的中心，方便做循環內插 */
+  const order=HSL_CENTERS.map((h,i)=>({h,i})).sort((a,b)=>a.h-b.h);
+  const vib=g.vib/100;
+  /* 分級：每個區域的色偏向量（用色輪上的顏色在 OKLab 的方向） */
+  const zoneVec=z=>{
+    const [hue,sat,lum]=g.cg[z];
+    const [,a,b]=rgb2oklab(..._hsv2rgb(hue));
+    const len=Math.hypot(a,b)||1;
+    return {a:a/len*sat/100*0.05, b:b/len*sat/100*0.05, l:lum/100*0.12};
+  };
+  const zs=zoneVec('sh'), zm=zoneVec('mid'), zh=zoneVec('hi');
+  const cgOn=['sh','mid','hi'].some(z=>g.cg[z][1]||g.cg[z][2]);
+  const pivot=0.5-g.cg.bal/100*0.22;
+  const width=0.12+g.cg.blend/100*0.36;
+  const out=[0,0,0];
+  let idx=0;
+  for(let zi=0;zi<N;zi++)for(let yi=0;yi<N;yi++)for(let xi=0;xi<N;xi++){
+    let r=xi/N1, gg=yi/N1, b=zi/N1;
+    let lab;
+    /* 1. 光線 */
+    if(toneOn){
+      lab=rgb2oklab(r,gg,b);
+      const L=lab[0], Lt=tone[Math.min(1024,Math.max(0,Math.round(L*1024)))];
+      const k=L>1e-4?Math.min(1.6,Math.max(0.6,Math.sqrt(Lt/L))):1;
+      oklab2rgbMapped(Lt,lab[1]*k,lab[2]*k,out); r=out[0]; gg=out[1]; b=out[2];
+    }
+    /* 2. 曲線 */
+    if(curveOn){
+      r=_lookup(cR,r); gg=_lookup(cR,gg); b=_lookup(cR,b);
+      r=_lookup(cr,r); gg=_lookup(cg_,gg); b=_lookup(cb,b);
+    }
+    if(hslOn||vib||cgOn){
+      lab=rgb2oklab(r,gg,b);
+      let L=lab[0], A=lab[1], B=lab[2];
+      let C=Math.hypot(A,B), h=Math.atan2(B,A)*180/Math.PI; if(h<0)h+=360;
+      let skin=0;
+      /* 3. 混色 HSL */
+      if(hslOn||vib){
+        let j=order.length-1;
+        for(let q=0;q<order.length;q++){ if(order[q].h<=h) j=q; }
+        const lo=order[j], hiB=order[(j+1)%order.length];
+        let span=hiB.h-lo.h; if(span<=0) span+=360;
+        let dh=h-lo.h; if(dh<0) dh+=360;
+        const t=_smooth(0,1,dh/span), w0=1-t, w1=t;
+        const v0=bands[lo.i], v1=bands[hiB.i];
+        skin=(lo.i===1?w0:0)+(hiB.i===1?w1:0);
+        if(hslOn){
+          const hv=w0*v0[0]+w1*v1[0], sv=w0*v0[1]+w1*v1[1], lv=w0*v0[2]+w1*v1[2];
+          h+=hv/100*30;
+          C*=Math.max(0,1+sv/100);
+          L+=lv/100*0.16*Math.min(1,C/0.1);
+        }
+      }
+      /* 自然飽和度：越不飽和的顏色加越多，膚色（橙）減半 */
+      if(vib){
+        const room=1-Math.min(1,C/0.2);
+        C*=Math.max(0,1+vib*0.9*room*(1-0.5*skin));
+      }
+      const hr=h*Math.PI/180;
+      A=C*Math.cos(hr); B=C*Math.sin(hr);
+      /* 4. 顏色分級 */
+      if(cgOn){
+        const t=Math.min(1,Math.max(0,L));
+        const ws=1-_smooth(pivot-width,pivot+width*0.25,t);
+        const wh=_smooth(pivot-width*0.25,pivot+width,t);
+        const wm=Math.max(0,1-Math.pow((t-pivot)/(width*1.6),2));
+        A+=zs.a*ws+zm.a*wm+zh.a*wh;
+        B+=zs.b*ws+zm.b*wm+zh.b*wh;
+        L+=zs.l*ws+zm.l*wm+zh.l*wh;
+      }
+      oklab2rgbMapped(Math.min(1,Math.max(0,L)),A,B,out); r=out[0]; gg=out[1]; b=out[2];
+    }
+    data[idx++]=r; data[idx++]=gg; data[idx++]=b;
+  }
+  _gradeLutKey=key; _gradeLut={size:N,data};
+  return _gradeLut;
+}
+
+/* ── 套用 3D LUT（三線性內插） ── */
+function gradePixelPass(imgData,g){
+  if(!g || gradeGlobalNeutral(g)) return imgData;
+  const lut=bakeGradeLUT(g,GRADE_FAST?GRADE_LUT_FAST_N:GRADE_LUT_N);
+  const d=imgData.data, N=lut.size, NN=N*N, data=lut.data, N1=N-1, s=N1/255;
+  for(let i=0;i<d.length;i+=4){
+    const x=d[i]*s, y=d[i+1]*s, z=d[i+2]*s;
+    const x0=x|0,y0=y|0,z0=z|0;
+    const x1=x0<N1?x0+1:N1, y1=y0<N1?y0+1:N1, z1=z0<N1?z0+1:N1;
+    const fx=x-x0,fy=y-y0,fz=z-z0, gx=1-fx,gy=1-fy,gz=1-fz;
+    const i000=(z0*NN+y0*N+x0)*3, i100=(z0*NN+y0*N+x1)*3;
+    const i010=(z0*NN+y1*N+x0)*3, i110=(z0*NN+y1*N+x1)*3;
+    const i001=(z1*NN+y0*N+x0)*3, i101=(z1*NN+y0*N+x1)*3;
+    const i011=(z1*NN+y1*N+x0)*3, i111=(z1*NN+y1*N+x1)*3;
+    const w000=gx*gy*gz,w100=fx*gy*gz,w010=gx*fy*gz,w110=fx*fy*gz;
+    const w001=gx*gy*fz,w101=fx*gy*fz,w011=gx*fy*fz,w111=fx*fy*fz;
+    for(let c=0;c<3;c++){
+      d[i+c]=(data[i000+c]*w000+data[i100+c]*w100+data[i010+c]*w010+data[i110+c]*w110
+             +data[i001+c]*w001+data[i101+c]*w101+data[i011+c]*w011+data[i111+c]*w111)*255;
+    }
+  }
+  return imgData;
+}
+
+/* ── 細節：清晰度 / 紋理 / 去朦朧
+   三種模糊都從「調色後的底圖」取，CPU 與 GPU 用同一套公式，預覽＝輸出 ── */
+const DETAIL_A=238, TONE_SIGMA=18;
+/* 局部亮部/陰影：作用在「大範圍明暗」（底層）上的曲線，0-255 → 0-255，強制單調 */
+let _ltKey='', _lt=null;
+function localToneTable(g){
+  const key=g.hi+','+g.sh;
+  if(key===_ltKey) return _lt;
+  const t=new Float32Array(256);
+  const bell=(x,c,w)=>{ const u=(x-c)/w; return u*u<1?(1-u*u)*(1-u*u):0; };
+  let prev=0;
+  for(let i=0;i<256;i++){
+    const L=i/255;
+    let v=L+g.sh/100*0.24*bell(L,0.18,0.5)+g.hi/100*0.24*bell(L,0.82,0.5);
+    v=Math.min(1,Math.max(0,v))*255;
+    if(v<prev) v=prev;
+    t[i]=prev=v;
+  }
+  _ltKey=key; _lt=t; return t;
+}
+function detailRadii(w,h){
+  const long=Math.max(w,h);
+  return { tone:Math.max(2,Math.round(long*0.03)),
+           dehaze:Math.max(2,Math.round(long*0.045)),
+           clar:  Math.max(2,Math.round(long*0.022)),
+           tex:   Math.max(2,Math.round(long*0.0045)) };
+}
+function applyGradeDetail(canvas,g){
+  if(!g || gradeDetailNeutral(g)) return;
+  const w=canvas.width, h=canvas.height, R=detailRadii(w,h);
+  const c=canvas.getContext('2d');
+  const img=c.getImageData(0,0,w,h), d=img.data;
+  const bl=f=>makeBlurred(canvas,f).getContext('2d').getImageData(0,0,w,h).data;
+  const Bs=(g.hi||g.sh)?bl(R.tone):null, T=Bs?localToneTable(g):null;
+  const Bd=g.dehaze?bl(R.dehaze):null, Bc=g.clar?bl(R.clar):null, Bt=g.tex?bl(R.tex):null;
+  const A=DETAIL_A, kd=g.dehaze/100, kc=g.clar/100*0.9, kt=g.tex/100*0.8;
+  const cl=v=>v<0?0:v>255?255:v;
+  for(let i=0;i<d.length;i+=4){
+    let r=d[i], gg=d[i+1], b=d[i+2];
+    const Y0=0.299*r+0.587*gg+0.114*b;
+    if(Bs){
+      /* 底層＝模糊亮度，但在明暗交界（像素和模糊差很多）退回像素本身 → 不起光暈 */
+      const Yb=0.299*Bs[i]+0.587*Bs[i+1]+0.114*Bs[i+2];
+      const e=(Y0-Yb)/TONE_SIGMA, w=Math.exp(-e*e);
+      const base=w*Yb+(1-w)*Y0;
+      const bi=Math.min(254,base|0), bf=base-bi;
+      const delta=T[bi]+(T[bi+1]-T[bi])*bf-base;
+      if(Y0>10){ /* 亮度照比例、彩度只放大 k^0.6，陰影拉亮時顏色不會過飽和 */
+        const k=Math.min(3,Math.max(0.4,(Y0+delta)/Y0)), kc2=Math.pow(k,0.6), Yn=Y0*k;
+        r=Yn+(r-Y0)*kc2; gg=Yn+(gg-Y0)*kc2; b=Yn+(b-Y0)*kc2; }
+      else{ r+=delta; gg+=delta; b+=delta; }
+      r=cl(r); gg=cl(gg); b=cl(b);
+    }
+    if(Bd){
+      const hz=Math.min(Bd[i],Bd[i+1],Bd[i+2])/A;
+      if(kd>0){ const t=Math.max(0.38,1-kd*0.85*hz); r=(r-A)/t+A; gg=(gg-A)/t+A; b=(b-A)/t+A; }
+      else{ const m=-kd*0.55*(0.35+0.65*(1-hz)); r+=(A-r)*m; gg+=(A-gg)*m; b+=(A-b)*m; }
+      r=cl(r); gg=cl(gg); b=cl(b);
+    }
+    if(Bc){
+      const Y=0.299*r+0.587*gg+0.114*b, u=Y/127.5-1, m=1-u*u;
+      let dl=(Y0-(0.299*Bc[i]+0.587*Bc[i+1]+0.114*Bc[i+2]))*kc*m;
+      dl=dl>40?40:dl<-40?-40:dl;
+      r=cl(r+dl); gg=cl(gg+dl); b=cl(b+dl);
+    }
+    if(Bt){
+      let dl=(Y0-(0.299*Bt[i]+0.587*Bt[i+1]+0.114*Bt[i+2]))*kt;
+      dl=dl>40?40:dl<-40?-40:dl;
+      r=cl(r+dl); gg=cl(gg+dl); b=cl(b+dl);
+    }
+    d[i]=r; d[i+1]=gg; d[i+2]=b;
+  }
+  c.putImageData(img,0,0);
+}
+
+
+/* ════════════════════════════════════════
+   FILM LAB v6.1 GPU 預覽引擎（WebGL 1）
+   1. 底片濾鏡＋調色 → 烘焙成一顆 52³ 合併 LUT（每格剛好是 8-bit 整數，0,5,10…255）
+   2. GPU 每個像素查一次表（三線性內插）
+   3. 清晰度/紋理/去朦朧 → 細節著色器（公式與 CPU 版相同）
+   只用在「預覽」；下載輸出仍走 CPU 原路徑。任何錯誤自動退回 CPU。
+════════════════════════════════════════ */
+const GPU={ok:false, gl:null, canvas:null, maxTex:0, srcRef:null, lutRef:null, fails:0};
+const CLUT_N=52;
+/* 拖曳滑桿/曲線/色輪時先用半解析度預覽，停手 0.2 秒後補完整畫質 */
+let previewLowCanvas=null, previewLow=null, interacting=false, _settleT=0;
+function markInteract(){
+  interacting=true; clearTimeout(_settleT);
+  _settleT=setTimeout(()=>{ interacting=false; queueRender(); },200);
+}
+function buildLowPreview(){
+  if(!previewOriginalCanvas){ previewLowCanvas=previewLow=null; return; }
+  const W=previewOriginalCanvas.width, H=previewOriginalCanvas.height;
+  if(Math.max(W,H)<800){ previewLowCanvas=previewLow=null; return; }
+  const lw=Math.max(2,Math.round(W/2)), lh=Math.max(2,Math.round(H/2));
+  const c=document.createElement('canvas'); c.width=lw; c.height=lh;
+  const x=c.getContext('2d',{willReadFrequently:true}); x.imageSmoothingEnabled=true; x.imageSmoothingQuality='high';
+  x.drawImage(previewOriginalCanvas,0,0,lw,lh);
+  previewLowCanvas=c; previewLow=x.getImageData(0,0,lw,lh);
+}
+let _clutKey='', _clut=null;
+function combinedLutKey(settings){
+  const o=settings.opts, g=settings.grade;
+  return JSON.stringify([GRADE_FAST?1:0,settings.filmId,o.strength,o.exp,o.contrast,o.sat,o.temp,o.tint,o.fade,
+    g&&!gradeGlobalNeutral(g)?gradeKey(g):0]);
+}
+function getCombinedLUT(settings){
+  const key=combinedLutKey(settings);
+  if(key===_clutKey && _clut) return _clut;
+  const N=CLUT_N, W=N*N, img=new ImageData(W,N), d=img.data, step=255/(N-1);
+  for(let y=0;y<N;y++)for(let z=0;z<N;z++)for(let x=0;x<N;x++){
+    const i=(y*W+z*N+x)*4;
+    d[i]=Math.round(x*step); d[i+1]=Math.round(y*step); d[i+2]=Math.round(z*step); d[i+3]=255;
+  }
+  const f=findFilm(settings.filmId)||PRESETS[0], o=settings.opts;
+  if(f.type==='lut') lutPixelPass(img,o,f); else presetPixelPass(img,f,o);
+  if(settings.grade) gradePixelPass(img,settings.grade);
+  _clutKey=key; _clut={img,key};
+  return _clut;
+}
+
+const GPU_VS=`attribute vec2 p; varying vec2 uv;
+void main(){ uv=vec2(p.x*0.5+0.5, 0.5-p.y*0.5); gl_Position=vec4(p,0.0,1.0); }`;
+const GPU_PREC=`#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec2 uv;
+`;
+const GPU_FS_LUT=GPU_PREC+`uniform sampler2D src; uniform sampler2D lut; uniform float N;
+void main(){
+  vec3 c=texture2D(src,uv).rgb;
+  float s=c.b*(N-1.0); float z0=floor(s); float z1=min(z0+1.0,N-1.0); float f=s-z0;
+  float W=N*N;
+  vec2 xy=vec2(c.r*(N-1.0)+0.5, c.g*(N-1.0)+0.5);
+  vec3 a=texture2D(lut,vec2((z0*N+xy.x)/W, xy.y/N)).rgb;
+  vec3 b=texture2D(lut,vec2((z1*N+xy.x)/W, xy.y/N)).rgb;
+  gl_FragColor=vec4(mix(a,b,f),1.0);
+}`;
+const GPU_FS_DETAIL=GPU_PREC+`uniform sampler2D base; uniform sampler2D bd; uniform sampler2D bc; uniform sampler2D bt;
+uniform sampler2D bs; uniform sampler2D tt;
+uniform float kd; uniform float kc; uniform float kt; uniform float ks;
+float tone(float i){ vec4 p=texture2D(tt,vec2((i+0.5)/256.0,0.5)); return (p.r*65280.0+p.g*255.0)/256.0; }
+float luma(vec3 c){ return dot(c,vec3(0.299,0.587,0.114)); }
+void main(){
+  vec3 b0=texture2D(base,uv).rgb*255.0; vec3 c=b0;
+  float Y0=luma(b0);
+  if(ks!=0.0){
+    float Yb=luma(texture2D(bs,uv).rgb*255.0);
+    float e=(Y0-Yb)/18.0; float w=exp(-e*e);
+    float base=w*Yb+(1.0-w)*Y0;
+    float bi=min(254.0,floor(base)); float bf=base-bi;
+    float delta=mix(tone(bi),tone(bi+1.0),bf)-base;
+    if(Y0>10.0){ float k=clamp((Y0+delta)/Y0,0.4,3.0); c=vec3(Y0*k)+(c-Y0)*pow(k,0.6); } else { c+=delta; }
+    c=clamp(c,0.0,255.0);
+  }
+  if(kd!=0.0){
+    vec3 h=texture2D(bd,uv).rgb*255.0; float hz=min(h.r,min(h.g,h.b))/238.0;
+    if(kd>0.0){ float t=max(0.38,1.0-kd*0.85*hz); c=(c-238.0)/t+238.0; }
+    else{ float m=-kd*0.55*(0.35+0.65*(1.0-hz)); c=c+(238.0-c)*m; }
+    c=clamp(c,0.0,255.0);
+  }
+  if(kc!=0.0){
+    float Y=luma(c); float u=Y/127.5-1.0; float m=1.0-u*u;
+    float dl=clamp((Y0-luma(texture2D(bc,uv).rgb*255.0))*kc*m,-40.0,40.0);
+    c=clamp(c+dl,0.0,255.0);
+  }
+  if(kt!=0.0){
+    float dl=clamp((Y0-luma(texture2D(bt,uv).rgb*255.0))*kt,-40.0,40.0);
+    c=clamp(c+dl,0.0,255.0);
+  }
+  gl_FragColor=vec4(c/255.0,1.0);
+}`;
+
+function gpuInit(){
+  try{
+    if(localStorage.getItem('flNoGPU')==='1') return false;
+  }catch(e){}
+  try{
+    const cvs=document.createElement('canvas');
+    const gl=cvs.getContext('webgl',{preserveDrawingBuffer:true,premultipliedAlpha:false,antialias:false,alpha:false})
+          || cvs.getContext('experimental-webgl',{preserveDrawingBuffer:true,premultipliedAlpha:false,antialias:false,alpha:false});
+    if(!gl) return false;
+    const sh=(type,src)=>{ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
+      if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+    const prog=fs=>{ const p=gl.createProgram();
+      gl.attachShader(p,sh(gl.VERTEX_SHADER,GPU_VS)); gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs));
+      gl.bindAttribLocation(p,0,'p'); gl.linkProgram(p);
+      if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; };
+    const buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+    const tex=()=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));
+      return t; };
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);
+    const pLut=prog(GPU_FS_LUT), pDet=prog(GPU_FS_DETAIL);
+    const U=(p,n)=>gl.getUniformLocation(p,n);
+    Object.assign(GPU,{gl,canvas:cvs,pLut,pDet,
+      t:{src:tex(),lut:tex(),base:tex(),bd:tex(),bc:tex(),bt:tex(),bs:tex(),tt:tex()},
+      u:{lut:{src:U(pLut,'src'),lut:U(pLut,'lut'),N:U(pLut,'N')},
+         det:{base:U(pDet,'base'),bd:U(pDet,'bd'),bc:U(pDet,'bc'),bt:U(pDet,'bt'),bs:U(pDet,'bs'),tt:U(pDet,'tt'),kd:U(pDet,'kd'),kc:U(pDet,'kc'),kt:U(pDet,'kt'),ks:U(pDet,'ks')}},
+      maxTex:gl.getParameter(gl.MAX_TEXTURE_SIZE)});
+    if(GPU.maxTex<CLUT_N*CLUT_N) return false;
+    gl.bindTexture(gl.TEXTURE_2D,GPU.t.tt);   /* 色調表：精確取值，不內插 */
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    cvs.addEventListener('webglcontextlost',e=>{ e.preventDefault(); GPU.ok=false; gpuBadge(); queueRender(); });
+    GPU.ok=true;
+    return true;
+  }catch(err){
+    console.warn('GPU 預覽停用：',err); GPU.ok=false; return false;
+  }
+}
+function _gpuUpload(unit,t,source){
+  const gl=GPU.gl; gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
+}
+function _gpuBind(unit,t){ const gl=GPU.gl; gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,t); }
+
+/* 回傳 true＝已把「調色後的影像」畫進 work（2D canvas）；false＝請走 CPU */
+function gpuColor(srcCanvas,settings,work){
+  if(!GPU.ok || !srcCanvas) return false;
+  const w=srcCanvas.width, h=srcCanvas.height;
+  if(w>GPU.maxTex||h>GPU.maxTex) return false;
+  try{
+    const gl=GPU.gl, glc=GPU.canvas;
+    if(glc.width!==w||glc.height!==h){ glc.width=w; glc.height=h; }
+    gl.viewport(0,0,w,h);
+    if(GPU.srcRef!==srcCanvas){ _gpuUpload(0,GPU.t.src,srcCanvas); GPU.srcRef=srcCanvas; }
+    const L=getCombinedLUT(settings);
+    if(GPU.lutRef!==L){ _gpuUpload(1,GPU.t.lut,L.img); GPU.lutRef=L; }
+    gl.useProgram(GPU.pLut);
+    _gpuBind(0,GPU.t.src); _gpuBind(1,GPU.t.lut);
+    gl.uniform1i(GPU.u.lut.src,0); gl.uniform1i(GPU.u.lut.lut,1); gl.uniform1f(GPU.u.lut.N,CLUT_N);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    const c=work.getContext('2d');
+    c.drawImage(glc,0,0);
+    const g=settings.grade;
+    if(g && !gradeDetailNeutral(g)){
+      const R=detailRadii(w,h);
+      _gpuUpload(2,GPU.t.base,work);
+      if(g.dehaze) _gpuUpload(3,GPU.t.bd,makeBlurred(work,R.dehaze));
+      if(g.clar)   _gpuUpload(4,GPU.t.bc,makeBlurred(work,R.clar));
+      if(g.tex)    _gpuUpload(5,GPU.t.bt,makeBlurred(work,R.tex));
+      const toneOn=!!(g.hi||g.sh);
+      if(toneOn){
+        _gpuUpload(6,GPU.t.bs,makeBlurred(work,R.tone));
+        if(GPU.ttKey!==g.hi+','+g.sh){
+          const T=localToneTable(g), px=new Uint8Array(256*4);
+          for(let i=0;i<256;i++){ const v=Math.round(T[i]*256); px[i*4]=v>>8; px[i*4+1]=v&255; px[i*4+3]=255; }
+          GPU.gl.activeTexture(GPU.gl.TEXTURE7); GPU.gl.bindTexture(GPU.gl.TEXTURE_2D,GPU.t.tt);
+          GPU.gl.texImage2D(GPU.gl.TEXTURE_2D,0,GPU.gl.RGBA,256,1,0,GPU.gl.RGBA,GPU.gl.UNSIGNED_BYTE,px);
+          GPU.ttKey=g.hi+','+g.sh;
+        }
+      }
+      gl.useProgram(GPU.pDet);
+      const u=GPU.u.det;
+      _gpuBind(2,GPU.t.base); _gpuBind(3,GPU.t.bd); _gpuBind(4,GPU.t.bc); _gpuBind(5,GPU.t.bt); _gpuBind(6,GPU.t.bs); _gpuBind(7,GPU.t.tt);
+      gl.uniform1i(u.base,2); gl.uniform1i(u.bd,3); gl.uniform1i(u.bc,4); gl.uniform1i(u.bt,5); gl.uniform1i(u.bs,6); gl.uniform1i(u.tt,7);
+      gl.uniform1f(u.ks,toneOn?1:0);
+      gl.uniform1f(u.kd,g.dehaze/100); gl.uniform1f(u.kc,g.clar/100*0.9); gl.uniform1f(u.kt,g.tex/100*0.8);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      c.drawImage(glc,0,0);
+    }
+    if(gl.getError()!==gl.NO_ERROR) throw new Error('WebGL error');
+    return true;
+  }catch(err){
+    console.warn('GPU 繪製失敗，改用 CPU：',err);
+    if(++GPU.fails>=2){ GPU.ok=false; gpuBadge(); }
+    GPU.srcRef=null; GPU.lutRef=null; GPU.ttKey=null;
+    return false;
+  }
+}
+function gpuBadge(){
+  const el=document.getElementById('gpuBadge'); if(!el) return;
+  el.textContent=GPU.ok?'⚡ GPU':'CPU';
+  el.title=GPU.ok?'預覽使用 GPU 加速（點一下切換）':'預覽使用 CPU（點一下嘗試開啟 GPU）';
+}
+
+
 function defaultOpts(){
   const o={};
   [...BASIC,...FILM].forEach(s=>o[s.id]=s.def);
@@ -715,7 +1374,7 @@ function makeSettings(filmId){
   const o = defaultOpts();
   Object.assign(o, f.sliders||{});
   if(FILM_OVERRIDES[f.id]) Object.assign(o, FILM_OVERRIDES[f.id]);
-  return { filmId:f.id, opts:o, crop:defaultCrop(), deco:defaultDeco() };
+  return { filmId:f.id, opts:o, crop:defaultCrop(), deco:defaultDeco(), grade:defaultGrade() };
 }
 let panelSettings = makeSettings('okinawa');
 
@@ -773,6 +1432,7 @@ function loadSettingsToPanel(st){
   $('dateRow').style.display=st.deco.dateOn?'flex':'none';
   updateCode();
   if(window.__syncMobileAdjust)window.__syncMobileAdjust();
+  if(window.__syncGrade)window.__syncGrade();
 }
 
 document.querySelectorAll('.reset-link').forEach(btn=>{
@@ -1535,16 +2195,20 @@ function addFrame(canvas,deco,frameNo){
 }
 
 /* ── 完整管線：回傳 canvas ── */
-function pipeline(sourceImgData, settings, seed, withFrame){
+function pipeline(sourceImgData, settings, seed, withFrame, srcCanvas){
   const o=settings.opts;
   const work=document.createElement('canvas');
   work.width=sourceImgData.width; work.height=sourceImgData.height;
   const c=work.getContext('2d');
+  if(!gpuColor(srcCanvas,settings,work)){
   const copy=new ImageData(new Uint8ClampedArray(sourceImgData.data),sourceImgData.width,sourceImgData.height);
   const f=findFilm(settings.filmId)||PRESETS[0];
   if(f.type==='lut'){ lutPixelPass(copy,o,f); }
   else{ presetPixelPass(copy,f,o); }
+  gradePixelPass(copy,settings.grade);
   c.putImageData(copy,0,0);
+  applyGradeDetail(work,settings.grade);
+  }
   const k=o.strength/100;
   const rng=mulberry32(seed||12345);
   applySoft(work,o.soft*k);
@@ -1594,6 +2258,7 @@ function refreshCurrentSource(){
   previewOriginalCanvas=prepareSource(p,1300);
   const c=previewOriginalCanvas.getContext('2d');
   previewOriginal=c.getImageData(0,0,previewOriginalCanvas.width,previewOriginalCanvas.height);
+  buildLowPreview();
 }
 
 /* ── 照片管理 ── */
@@ -1706,6 +2371,7 @@ function selectPhoto(i){
 /* ── 套用到勾選 / 全部（不含構圖） ── */
 function copyLook(src){
   return { filmId:src.filmId,
+           grade:JSON.parse(JSON.stringify(G(src))),
            opts:JSON.parse(JSON.stringify(src.opts)),
            deco:JSON.parse(JSON.stringify(src.deco)) };
 }
@@ -1714,7 +2380,7 @@ $('applyChecked').onclick=()=>{
   let n=0;
   photos.forEach((p,i)=>{
     if(p.checked && i!==currentIdx){
-      Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco))});
+      Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco)),grade:JSON.parse(JSON.stringify(look.grade))});
       n++;
     }
   });
@@ -1724,7 +2390,7 @@ $('applyChecked').onclick=()=>{
 $('applyAll').onclick=()=>{
   const look=copyLook(curSettings());
   photos.forEach((p,i)=>{
-    if(i!==currentIdx)Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco))});
+    if(i!==currentIdx)Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco)),grade:JSON.parse(JSON.stringify(look.grade))});
   });
   updateStripBadges();
   flashProgress('已套用到全部照片 ✔');
@@ -1743,9 +2409,18 @@ function queueRender(){
 }
 function render(){
   const p=cur(); if(!p||!previewOriginal)return;
-  const out=pipeline(previewOriginal,p.settings,p.seed,!compareOn);
-  cv.width=out.width;cv.height=out.height;
-  ctx.drawImage(out,0,0);
+  const low=!!(interacting && previewLowCanvas);
+  let out;
+  GRADE_FAST=low;
+  try{
+    out=low ? pipeline(previewLow,p.settings,p.seed,!compareOn,previewLowCanvas)
+            : pipeline(previewOriginal,p.settings,p.seed,!compareOn,previewOriginalCanvas);
+  }finally{ GRADE_FAST=false; }
+  const sx=low ? previewOriginalCanvas.width/previewLowCanvas.width : 1;
+  const sy=low ? previewOriginalCanvas.height/previewLowCanvas.height : 1;
+  cv.width=Math.round(out.width*sx);cv.height=Math.round(out.height*sy);
+  if(low){ ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality='low'; }
+  ctx.drawImage(out,0,0,cv.width,cv.height);
   if(compareOn){
     const sx=Math.round(cv.width*splitRatio);
     if(sx>0)ctx.drawImage(previewOriginalCanvas,0,0,sx,cv.height,0,0,sx,cv.height);
@@ -1758,6 +2433,7 @@ function render(){
     ctx.fillText('⇆',sx,cv.height/2);
     ctx.restore();
   }
+  if(window.__gradeAfterRender)window.__gradeAfterRender();
 }
 
 /* 對比模式 */
@@ -1837,7 +2513,8 @@ async function openGallery(){
 const codeBox=$('codeBox');
 function updateCode(){
   const st=curSettings();
-  codeBox.value=JSON.stringify({film:st.filmId, deco:st.deco, ...st.opts});
+  const gr=G(st);
+  codeBox.value=JSON.stringify(Object.assign({film:st.filmId, deco:st.deco, ...st.opts}, gradeNeutral(gr)?{}:{grade:gr}));
 }
 $('copyCode').onclick=()=>{
   codeBox.select();
@@ -1849,6 +2526,7 @@ $('applyCode').onclick=()=>{
     const st=curSettings();
     if(s.film && findFilm(s.film)) st.filmId=s.film;
     if(s.deco) st.deco={...defaultDeco(),...s.deco};
+    st.grade=s.grade?normGrade(s.grade):defaultGrade();
     Object.keys(sliderEls).forEach(k=>{if(s[k]!==undefined)st.opts[k]=+s[k];});
     loadSettingsToPanel(st);queueRender();updateStripBadges();
   }catch(e){alert('設定碼格式錯誤');}
@@ -1857,7 +2535,7 @@ updateCode();
 
 /* ── 輸出 ── */
 function isNoOp(st){
-  return st.opts.strength===0 && st.deco.frame==='none' && !st.deco.dateOn
+  return st.opts.strength===0 && gradeNeutral(st.grade) && st.deco.frame==='none' && !st.deco.dateOn
     && st.crop.aspect==='orig' && st.crop.angle===0 && st.crop.rot90===0;
 }
 function renderFullCanvas(photo){
@@ -1872,7 +2550,9 @@ function renderFullCanvas(photo){
   const f=findFilm(photo.settings.filmId)||PRESETS[0];
   if(f.type==='lut'){ lutPixelPass(copy,o,f); }
   else{ presetPixelPass(copy,f,o); }
+  gradePixelPass(copy,photo.settings.grade);
   c.putImageData(copy,0,0);
+  applyGradeDetail(work,photo.settings.grade);
   const k=o.strength/100;
   const rng=mulberry32(photo.seed||12345);
   applySoft(work,o.soft*k);
@@ -2199,9 +2879,295 @@ if($('saveDefBtn')){
 }
 
 /* 初始化 */
+gpuInit();
 renderFilms();
 initMobileTabs();
 initMobileAdjust();
+/* ═══ v6.0 調色分頁 UI ═══ */
+function initGradeUI(){
+  const root=document.querySelector('.tab-panel[data-tab="grade"]'); if(!root) return;
+  const g=()=>G(curSettings());
+  const changed=()=>{ queueRender(); updateCode(); refreshBadges(); };
+  const rows=[];   /* 所有滑桿，切換照片時一起同步 */
+
+  /* 精簡滑桿：名稱｜滑桿｜數值；連點名稱兩下＝歸零 */
+  function gSlider(box,def){
+    const row=document.createElement('div'); row.className='g-row';
+    row.innerHTML=`<span class="g-name">${def.name}</span><input type="range" min="${def.min}" max="${def.max}" step="1"><span class="g-val"></span>`;
+    const el=row.querySelector('input'), val=row.querySelector('.g-val'), nm=row.querySelector('.g-name');
+    const dv=()=>typeof def.def==='function'?def.def():(def.def||0);
+    const show=v=>{ val.textContent=(v>0&&def.min<0?'+':'')+v; row.classList.toggle('mod',v!==dv()); };
+    const sync=()=>{ const v=def.get(); el.value=v; show(v); if(def.track) el.style.background=def.track(); };
+    const onIn=()=>{ def.set(+el.value); show(+el.value); if(def.after)def.after(); changed(); };
+    el.addEventListener('input',onIn); el.addEventListener('change',onIn);
+    let last=0;
+    const reset=()=>{ def.set(dv()); sync(); if(def.after)def.after(); changed(); };
+    nm.addEventListener('pointerup',()=>{ const t=Date.now(); if(t-last<350){ reset(); last=0; } else last=t; });
+    nm.addEventListener('dblclick',reset);
+    box.appendChild(row);
+    const r={sync,el}; rows.push(r); return r;
+  }
+
+  /* ── 子分頁切換 ── */
+  const seg=root.querySelector('#grSeg');
+  seg.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    seg.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+    root.querySelectorAll('.gr-sub').forEach(s=>s.classList.toggle('on',s.dataset.sub===b.dataset.sub));
+    if(b.dataset.sub==='curve') drawCurve();
+    if(b.dataset.sub==='cg') drawWheel();
+    const panel=document.querySelector('.panel');
+    if(document.body.classList.contains('sheet-open')&&panel)
+      requestAnimationFrame(()=>document.documentElement.style.setProperty('--sheet-h',panel.offsetHeight+'px'));
+  });
+
+  /* ── 光線 ── */
+  const L=root.querySelector('#grLight');
+  [['hi','亮部'],['sh','陰影'],['wh','白色'],['bl','黑色'],['vib','自然飽和度']].forEach(([k,n])=>
+    gSlider(L,{name:n,min:-100,max:100,get:()=>g()[k],set:v=>g()[k]=v}));
+  /* ── 細節 ── */
+  const D=root.querySelector('#grDetail');
+  [['clar','清晰度'],['tex','紋理'],['dehaze','去朦朧']].forEach(([k,n])=>
+    gSlider(D,{name:n,min:-100,max:100,get:()=>g()[k],set:v=>g()[k]=v}));
+
+  /* ── 混色 HSL ── */
+  let band='orange';
+  const dots=root.querySelector('#grDots'), mix=root.querySelector('#grMix');
+  const css=rgb=>`rgb(${rgb.map(v=>Math.round(v*255)).join(',')})`;
+  const hueCss=h=>{ const c=_hsv2rgb(h); return css(c); };
+  const bandHue=()=>{ const r=HSL_BANDS.find(b=>b.id===band).rgb;
+    const mx=Math.max(...r), mn=Math.min(...r), d=mx-mn; if(!d)return 0;
+    let h= mx===r[0]?((r[1]-r[2])/d)%6 : mx===r[1]?(r[2]-r[0])/d+2 : (r[0]-r[1])/d+4;
+    h*=60; return h<0?h+360:h; };
+  const dotEls={};
+  HSL_BANDS.forEach(b=>{
+    const d=document.createElement('button'); d.className='g-dot'; d.style.background=css(b.rgb);
+    d.title=b.name; d.onclick=()=>{ band=b.id; syncMix(); };
+    dots.appendChild(d); dotEls[b.id]=d;
+  });
+  const bandName=document.createElement('div'); bandName.className='g-band'; mix.appendChild(bandName);
+  const mixRows=[
+    gSlider(mix,{name:'色相',min:-100,max:100,get:()=>g().hsl[band][0],set:v=>g().hsl[band][0]=v,
+      track:()=>{const h=bandHue();return `linear-gradient(90deg,${hueCss(h-35)},${hueCss(h)},${hueCss(h+35)})`;}}),
+    gSlider(mix,{name:'飽和度',min:-100,max:100,get:()=>g().hsl[band][1],set:v=>g().hsl[band][1]=v,
+      track:()=>`linear-gradient(90deg,#9a958c,${hueCss(bandHue())})`}),
+    gSlider(mix,{name:'明度',min:-100,max:100,get:()=>g().hsl[band][2],set:v=>g().hsl[band][2]=v,
+      track:()=>{const h=bandHue();return `linear-gradient(90deg,#2a2622,${hueCss(h)},#fff8ee)`;}}),
+  ];
+  function syncMix(){
+    HSL_BANDS.forEach(b=>{
+      const v=g().hsl[b.id];
+      dotEls[b.id].classList.toggle('on',b.id===band);
+      dotEls[b.id].classList.toggle('mod',!!(v[0]||v[1]||v[2]));
+    });
+    bandName.textContent=HSL_BANDS.find(b=>b.id===band).name+'色'+(band==='orange'?'（膚色主要在這裡）':'');
+    mixRows.forEach(r=>r.sync());
+  }
+  mixRows.forEach(r=>r.el.addEventListener('input',()=>{
+    const v=g().hsl[band]; dotEls[band].classList.toggle('mod',!!(v[0]||v[1]||v[2]));
+  }));
+
+  /* ── 曲線編輯器 ── */
+  let chan='rgb';
+  const ccv=root.querySelector('#curveCv'), cctx=ccv.getContext('2d');
+  const CW=ccv.width, PAD=16, SZ=CW-PAD*2;
+  const CHCOL={rgb:'#5b4a36',r:'#d9534f',g:'#4f9a5b',b:'#4a78c2'};
+  let hist=null;
+  const toPx=p=>[PAD+p[0]/255*SZ, PAD+(1-p[1]/255)*SZ];
+  const fromEvt=e=>{ const r=ccv.getBoundingClientRect();
+    const x=(e.clientX-r.left)/r.width*CW, y=(e.clientY-r.top)/r.height*CW;
+    return [ (x-PAD)/SZ*255, (1-(y-PAD)/SZ)*255, x, y ]; };
+  function computeHist(){
+    try{
+      const w=cv.width,h=cv.height; if(!w||!h){hist=null;return;}
+      const step=Math.max(1,Math.floor(Math.sqrt(w*h/60000)));
+      const d=ctx.getImageData(0,0,w,h).data, H=new Float32Array(64);
+      for(let y=0;y<h;y+=step)for(let x=0;x<w;x+=step){
+        const i=(y*w+x)*4;
+        const v=chan==='rgb'?(0.299*d[i]+0.587*d[i+1]+0.114*d[i+2]):d[i+({r:0,g:1,b:2})[chan]];
+        H[Math.min(63,v>>2)]++;
+      }
+      let mx=0; for(let i=1;i<63;i++) mx=Math.max(mx,H[i]);
+      hist=H.map(v=>Math.min(1,v/(mx||1)));
+    }catch(e){ hist=null; }
+  }
+  function drawCurve(){
+    const pts=g().curve[chan];
+    cctx.clearRect(0,0,CW,CW);
+    cctx.fillStyle='#fffdf7'; cctx.fillRect(PAD,PAD,SZ,SZ);
+    if(hist){
+      cctx.fillStyle='rgba(166,143,111,.22)';
+      cctx.beginPath(); cctx.moveTo(PAD,PAD+SZ);
+      for(let i=0;i<64;i++) cctx.lineTo(PAD+(i+0.5)/64*SZ, PAD+SZ-hist[i]*SZ*0.85);
+      cctx.lineTo(PAD+SZ,PAD+SZ); cctx.fill();
+    }
+    cctx.strokeStyle='rgba(166,143,111,.35)'; cctx.lineWidth=1; cctx.setLineDash([4,4]);
+    for(let i=1;i<4;i++){ const p=PAD+SZ*i/4;
+      cctx.beginPath(); cctx.moveTo(p,PAD); cctx.lineTo(p,PAD+SZ); cctx.stroke();
+      cctx.beginPath(); cctx.moveTo(PAD,p); cctx.lineTo(PAD+SZ,p); cctx.stroke(); }
+    cctx.beginPath(); cctx.moveTo(PAD,PAD+SZ); cctx.lineTo(PAD+SZ,PAD); cctx.stroke();
+    cctx.setLineDash([]);
+    cctx.strokeStyle='#dcc9a8'; cctx.lineWidth=2; cctx.strokeRect(PAD,PAD,SZ,SZ);
+    const tab=curveTable(pts);
+    cctx.strokeStyle=CHCOL[chan]; cctx.lineWidth=3.5; cctx.beginPath();
+    for(let x=0;x<256;x++){ const [px,py]=toPx([x,tab[x]*255]); x?cctx.lineTo(px,py):cctx.moveTo(px,py); }
+    cctx.stroke();
+    pts.forEach((p,i)=>{ const [px,py]=toPx(p);
+      cctx.beginPath(); cctx.arc(px,py,i===dragIdx?13:10,0,7);
+      cctx.fillStyle=i===dragIdx?CHCOL[chan]:'#fffaf0'; cctx.fill();
+      cctx.lineWidth=3; cctx.strokeStyle=CHCOL[chan]; cctx.stroke(); });
+    root.querySelectorAll('#grChan button[data-ch]').forEach(b=>{
+      b.classList.toggle('on',b.dataset.ch===chan);
+      b.classList.toggle('mod',!curveIsIdentity(g().curve[b.dataset.ch]));
+    });
+  }
+  let dragIdx=-1, dragOut=false;
+  ccv.addEventListener('pointerdown',e=>{
+    e.preventDefault(); ccv.setPointerCapture(e.pointerId);
+    const pts=g().curve[chan], [vx,vy,cx,cy]=fromEvt(e);
+    let best=-1, bd=1e9;
+    pts.forEach((p,i)=>{ const [px,py]=toPx(p), dd=Math.hypot(px-cx,py-cy); if(dd<bd){bd=dd;best=i;} });
+    const r=ccv.getBoundingClientRect(), hit=36*CW/r.width;   /* 手指範圍約 36px */
+    if(bd<hit){ dragIdx=best; }
+    else{
+      const x=Math.round(Math.min(252,Math.max(3,vx)));
+      if(pts.some(p=>Math.abs(p[0]-x)<6)) return;
+      const y=Math.round(curveTable(pts)[x]*255);
+      pts.push([x,y]); pts.sort((a,b)=>a[0]-b[0]);
+      dragIdx=pts.findIndex(p=>p[0]===x);
+    }
+    drawCurve();
+  });
+  ccv.addEventListener('pointermove',e=>{
+    if(dragIdx<0) return;
+    const pts=g().curve[chan], [vx,vy,cx,cy]=fromEvt(e), n=pts.length;
+    const interior=dragIdx>0&&dragIdx<n-1;
+    dragOut=interior && (cy<-24||cy>CW+24||cx<-24||cx>CW+24);
+    let x=Math.round(vx), y=Math.round(Math.min(255,Math.max(0,vy)));
+    const lo=dragIdx>0?pts[dragIdx-1][0]+4:0, hi=dragIdx<n-1?pts[dragIdx+1][0]-4:255;
+    x=Math.min(hi,Math.max(lo,x));
+    if(dragIdx===0) x=Math.min(x,hi); if(dragIdx===n-1) x=Math.max(x,lo);
+    pts[dragIdx]=[x,y];
+    ccv.classList.toggle('del',dragOut);
+    markInteract(); drawCurve(); changed();
+  });
+  const endDrag=()=>{
+    if(dragIdx<0) return;
+    if(dragOut){ g().curve[chan].splice(dragIdx,1); changed(); }
+    dragIdx=-1; dragOut=false; ccv.classList.remove('del'); drawCurve();
+  };
+  ccv.addEventListener('pointerup',endDrag); ccv.addEventListener('pointercancel',endDrag);
+  root.querySelectorAll('#grChan button[data-ch]').forEach(b=>b.onclick=()=>{ chan=b.dataset.ch; computeHist(); drawCurve(); });
+  root.querySelector('#curveReset').onclick=()=>{ g().curve[chan]=[[0,0],[255,255]]; drawCurve(); changed(); };
+  /* 快速曲線：常用底片感起手式 */
+  const QUICK={
+    fade:{rgb:[[0,34],[64,74],[128,132],[192,196],[255,242]]},
+    scurve:{rgb:[[0,0],[64,52],[128,128],[192,206],[255,255]]},
+    matte:{rgb:[[0,26],[40,40],[128,126],[220,224],[255,246]], b:[[0,14],[128,128],[255,240]]},
+  };
+  root.querySelectorAll('[data-quick]').forEach(b=>b.onclick=()=>{
+    const q=QUICK[b.dataset.quick];
+    ['rgb','r','g','b'].forEach(k=>g().curve[k]=q[k]?q[k].map(p=>p.slice()):[[0,0],[255,255]]);
+    drawCurve(); changed();
+  });
+
+  /* ── 顏色分級：色輪 ── */
+  let zone='sh';
+  const wcv=root.querySelector('#wheelCv'), wctx=wcv.getContext('2d'), WW=wcv.width, R=WW/2-14;
+  let wheelImg=null;
+  function buildWheel(){
+    wheelImg=wctx.createImageData(WW,WW); const d=wheelImg.data, c=WW/2;
+    for(let y=0;y<WW;y++)for(let x=0;x<WW;x++){
+      const dx=x-c, dy=c-y, r=Math.hypot(dx,dy)/R, i=(y*WW+x)*4;
+      if(r>1){ d[i+3]=0; continue; }
+      let h=Math.atan2(dy,dx)*180/Math.PI; if(h<0)h+=360;
+      const col=_hsv2rgb(h), s=r*0.85;
+      d[i]=(250+(col[0]*255-250)*s); d[i+1]=(243+(col[1]*255-243)*s); d[i+2]=(230+(col[2]*255-230)*s);
+      d[i+3]=r>0.985?Math.round((1-r)/0.015*255):255;
+    }
+  }
+  function drawWheel(){
+    if(!wheelImg) buildWheel();
+    wctx.clearRect(0,0,WW,WW); wctx.putImageData(wheelImg,0,0);
+    const c=WW/2;
+    wctx.strokeStyle='#dcc9a8'; wctx.lineWidth=2; wctx.beginPath(); wctx.arc(c,c,R,0,7); wctx.stroke();
+    /* 其他兩個區域畫成淡色小點，方便對照 */
+    ['sh','mid','hi'].forEach(z=>{
+      const [h,s]=g().cg[z], a=h*Math.PI/180, px=c+Math.cos(a)*s/100*R, py=c-Math.sin(a)*s/100*R;
+      wctx.beginPath(); wctx.arc(px,py,z===zone?14:6,0,7);
+      wctx.fillStyle=z===zone?hueCss(h):'rgba(91,74,54,.35)'; wctx.fill();
+      if(z===zone){ wctx.lineWidth=4; wctx.strokeStyle='#fff'; wctx.stroke(); wctx.lineWidth=1.5; wctx.strokeStyle='#5b4a36'; wctx.stroke(); }
+    });
+    root.querySelectorAll('#grZone button').forEach(b=>{
+      b.classList.toggle('on',b.dataset.z===zone);
+      const v=g().cg[b.dataset.z]; b.classList.toggle('mod',!!(v[1]||v[2]));
+    });
+  }
+  let wheelDrag=false;
+  const wheelSet=e=>{
+    const r=wcv.getBoundingClientRect(), x=(e.clientX-r.left)/r.width*WW-WW/2, y=WW/2-(e.clientY-r.top)/r.height*WW;
+    let h=Math.atan2(y,x)*180/Math.PI; if(h<0)h+=360;
+    const s=Math.min(100,Math.round(Math.hypot(x,y)/R*100));
+    const v=g().cg[zone]; v[0]=Math.round(h); v[1]=s<4?0:s;
+    if(wheelDrag) markInteract();
+    drawWheel(); changed(); cgRows.forEach(r=>r.sync());
+  };
+  wcv.addEventListener('pointerdown',e=>{ e.preventDefault(); wcv.setPointerCapture(e.pointerId); wheelDrag=true; wheelSet(e); });
+  wcv.addEventListener('pointermove',e=>{ if(wheelDrag) wheelSet(e); });
+  wcv.addEventListener('pointerup',()=>wheelDrag=false); wcv.addEventListener('pointercancel',()=>wheelDrag=false);
+  const CG=root.querySelector('#grCg');
+  const cgRows=[
+    gSlider(CG,{name:'色相',min:0,max:360,get:()=>g().cg[zone][0],set:v=>g().cg[zone][0]=v,after:drawWheel,def:()=>({sh:220,mid:40,hi:45})[zone],
+      track:()=>'linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)'}),
+    gSlider(CG,{name:'飽和度',min:0,max:100,get:()=>g().cg[zone][1],set:v=>g().cg[zone][1]=v,after:drawWheel}),
+    gSlider(CG,{name:'明度',min:-100,max:100,get:()=>g().cg[zone][2],set:v=>g().cg[zone][2]=v,after:drawWheel}),
+    gSlider(CG,{name:'混合',min:0,max:100,def:50,get:()=>g().cg.blend,set:v=>g().cg.blend=v}),
+    gSlider(CG,{name:'平衡',min:-100,max:100,get:()=>g().cg.bal,set:v=>g().cg.bal=v}),
+  ];
+  root.querySelectorAll('#grZone button').forEach(b=>b.onclick=()=>{ zone=b.dataset.z; drawWheel(); cgRows.forEach(r=>r.sync()); });
+
+  /* ── 全部重設 ── */
+  root.querySelector('#gradeResetAll').onclick=()=>{ curSettings().grade=defaultGrade(); syncAll(); changed(); };
+
+  /* 子分頁上的小圓點：有調整過就亮 */
+  function refreshBadges(){
+    const gg=g();
+    const mark={
+      light:!!(gg.hi||gg.sh||gg.wh||gg.bl||gg.vib),
+      curve:!['rgb','r','g','b'].every(k=>curveIsIdentity(gg.curve[k])),
+      mix:HSL_BANDS.some(b=>gg.hsl[b.id].some(v=>v)),
+      cg:['sh','mid','hi'].some(z=>gg.cg[z][1]||gg.cg[z][2]),
+      detail:!!(gg.clar||gg.tex||gg.dehaze),
+    };
+    seg.querySelectorAll('button').forEach(b=>b.classList.toggle('mod',!!mark[b.dataset.sub]));
+    const tb=document.querySelector('#mobileTabbar button[data-tab="grade"]');
+    if(tb) tb.classList.toggle('mod',!gradeNeutral(gg));
+  }
+  function syncAll(){
+    rows.forEach(r=>r.sync()); syncMix(); drawCurve(); drawWheel(); refreshBadges();
+  }
+  window.__syncGrade=syncAll;
+  let histTimer=0;
+  window.__gradeAfterRender=()=>{
+    if(!root.querySelector('.gr-sub[data-sub="curve"]').classList.contains('on')) return;
+    clearTimeout(histTimer);
+    histTimer=setTimeout(()=>{ if(dragIdx<0){ computeHist(); drawCurve(); } },350);
+  };
+  syncAll();
+}
+initGradeUI();
+/* 任何滑桿拖曳中 → 半解析度快速預覽 */
+document.addEventListener('input',e=>{ if(e.target&&e.target.type==='range') markInteract(); },true);
+
+/* GPU 開關：預覽有怪怪的可以切回 CPU，設定會記住 */
+gpuBadge();
+if($('gpuBadge')) $('gpuBadge').onclick=()=>{
+  if(GPU.ok){ GPU.ok=false; try{localStorage.setItem('flNoGPU','1');}catch(e){} flashProgress('預覽改用 CPU'); }
+  else{ try{localStorage.removeItem('flNoGPU');}catch(e){} GPU.fails=0; GPU.srcRef=null; GPU.lutRef=null;
+        if(GPU.gl){ GPU.ok=!GPU.gl.isContextLost(); } else gpuInit();
+        flashProgress(GPU.ok?'⚡ 預覽改用 GPU 加速':'這台裝置無法使用 GPU 加速'); }
+  gpuBadge(); queueRender();
+};
+
 autoLoadLuts();
 </script>
 <script>
