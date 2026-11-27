@@ -848,11 +848,13 @@ function applySoft(canvas,amt){
   c.drawImage(blur2,0,0);
   c.restore();
 }
-function applyBloom(canvas,amt){
+/* ref＝[寬,高]：拖曳中的低解析預覽傳完整尺寸進來，光暈擴散範圍照完整畫質算，放手時才不會跳 */
+function applyBloom(canvas,amt,ref){
   if(amt<=0)return;
   const w=canvas.width,h=canvas.height;
+  const rw=ref?ref[0]:w, rh=ref?ref[1]:h;
   const small=document.createElement('canvas');
-  small.width=Math.max(1,Math.round(w*0.25));small.height=Math.max(1,Math.round(h*0.25));
+  small.width=Math.max(1,Math.round(rw*0.25));small.height=Math.max(1,Math.round(rh*0.25));
   const s=small.getContext('2d');
   s.drawImage(canvas,0,0,small.width,small.height);
   const id=s.getImageData(0,0,small.width,small.height),d=id.data;
@@ -1173,7 +1175,9 @@ function addFrame(canvas,deco,frameNo){
 }
 
 /* ── 完整管線：回傳 canvas ── */
-/* meta＝{photo, frameNo}：日期戳章要用照片檔案日期、邊框要印張數（引擎不知道目前選哪張） */
+/* meta＝{photo, frameNo, finishAt}：日期戳章要用照片檔案日期、邊框要印張數（引擎不知道目前選哪張）
+   finishAt＝[寬,高]：拖曳中用低解析算色彩，先放大到這個尺寸再畫顆粒/灰塵/暗角/日期/邊框，
+   這些質感就跟完整畫質一模一樣，放手換回完整畫質時畫面不會跳 */
 function pipeline(sourceImgData, settings, seed, withFrame, srcCanvas, meta){
   const mPhoto=meta&&meta.photo, mNo=(meta&&meta.frameNo)||1;
   const o=settings.opts;
@@ -1192,17 +1196,24 @@ function pipeline(sourceImgData, settings, seed, withFrame, srcCanvas, meta){
   const k=o.strength/100;
   const rng=mulberry32(seed||12345);
   applySoft(work,o.soft*k);
-  applyBloom(work,o.bloom*k);
+  const fin=meta&&meta.finishAt;
+  applyBloom(work,o.bloom*k,fin);
   applyLeak(work,(o.leak||0)*k,rng);
-  applyGrain(work,o.grain*k);
-  applyDust(work,o.dust*k,rng);
-  applyVignette(work,o.vig*k);
+  let out=work;
+  if(fin){
+    out=document.createElement('canvas'); out.width=fin[0]; out.height=fin[1];
+    const oc=out.getContext('2d'); oc.imageSmoothingEnabled=true; oc.imageSmoothingQuality='high';
+    oc.drawImage(work,0,0,out.width,out.height);
+  }
+  applyGrain(out,o.grain*k);
+  applyDust(out,o.dust*k,rng);
+  applyVignette(out,o.vig*k);
   /* 日期戳章（畫在照片上，邊框之前） */
   if(settings.deco.dateOn){
-    drawDateStamp(c,work.width,work.height,resolveDate(mPhoto,settings.deco));
+    drawDateStamp(out.getContext('2d'),out.width,out.height,resolveDate(mPhoto,settings.deco));
   }
-  if(withFrame) return addFrame(work,settings.deco,mNo);
-  return work;
+  if(withFrame) return addFrame(out,settings.deco,mNo);
+  return out;
 }
 
 /* ── 構圖：從原圖產生裁切旋轉後的來源 ── */

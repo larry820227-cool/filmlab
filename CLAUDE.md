@@ -24,6 +24,7 @@ https://larry820227-cool.github.io/filmlab/
 4. 只動介面的修改，只改那一版的 index.html；兩版邏輯本來就不同，不要硬抽共用介面
 
 ## 版本
+- v6.4（2026-11-27）：修「拖曳後放手畫面跳一下」。render 依完整畫質耗時自動決定要不要降半解析度（`FAST_BUDGET` 40ms，一次拖曳只切一次）；降解析度時 `pipeline(...,{finishAt})` 只有色彩用半解析度，顆粒/灰塵/暗角/日期/邊框放大後照完整尺寸畫，光暈擴散照完整尺寸算（`applyBloom` 的 ref），預覽不再用 `GRADE_FAST` 粗 LUT。放手跳動平均差從 5.7～7.6/255 降到約 1（清晰度 4.6，半解析細節本質差異）
 - v6.3（2026-11-27）：拆成手機版／電腦版＋共用 engine.js。拆版前後輸出逐像素相同（5 組設定含 LUT/全套調色/三種邊框/日期，下載與 GPU 預覽都比過）
 - v6.2 以前是單一 index.html。v6.x 新增：
 
@@ -38,7 +39,7 @@ https://larry820227-cool.github.io/filmlab/
 ### v6.1 GPU 預覽（WebGL 1）
 - 底片濾鏡＋全域調色 → 合併成 52³ LUT（`getCombinedLUT`，格點剛好是 8-bit 整數），GPU 一次查表（`gpuColor`）
 - 只用在預覽；**下載輸出走 CPU**（`renderFullCanvas`），已驗證 GPU/CPU 平均差 < 0.4/255、最大 3/255
-- 拖曳滑桿/曲線/色輪時用半解析度預覽（`markInteract` / `previewLowCanvas`），停手 0.2 秒補完整畫質
+- 拖曳滑桿/曲線/色輪時用半解析度預覽（`markInteract` / `previewLowCanvas`），停手 0.2 秒補完整畫質（v6.4 起只在完整畫質太慢時才降，見上）
 - 出錯自動退回 CPU（引擎呼叫 `FL_HOOKS.gpuLost`）；電腦版標題旁 `#gpuBadge` 可手動切換（記在 localStorage `flNoGPU`）
 
 ### v6.2 局部亮部/陰影
@@ -66,6 +67,8 @@ https://larry820227-cool.github.io/filmlab/
 4. 復原/重做、自動保存（目前重新整理就會遺失照片與調整）
 
 ## 已知限制
+- 拖曳時仍不夠順：每格最貴的是 `applyBloom`（約 50～120ms，讀回像素）與 `applyGradeDetail`（CPU 約 150ms）。要像 Lightroom 一樣順，要把光暈/柔焦/局部亮暗/清晰度整段搬到 GPU，且維持與 CPU 下載輸出一致
+- 效能量測：無頭 Edge 預設是軟體 GPU（swiftshader），數字會失真；量速度要加 `--use-angle=d3d11` 用實體顯示卡
 - 8-bit 管線（JPEG），大幅拉亮暗部可能有色階斷層
 - 沒有局部遮罩、去除雜物、降噪、鏡頭校正
 - 輸出不保留 EXIF

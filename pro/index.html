@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet" crossorigin>
 <script src="../jszip.min.js"></script>
-<script src="../engine.js?v=63"></script>
+<script src="../engine.js?v=64"></script>
 <style>
   :root{
     --body:#faf3e6; --panel:#fffaf0; --panel-2:#f1e5cf; --line:#dcc9a8;
@@ -244,7 +244,7 @@
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v6.3 Pro</span> <button id="gpuBadge" class="gpu-badge">CPU</button> <button id="kbdBtn" class="gpu-badge" title="鍵盤快捷鍵（按 ? 也可以）">⌨ 快捷鍵</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v6.4 Pro</span> <button id="gpuBadge" class="gpu-badge">CPU</button> <button id="kbdBtn" class="gpu-badge" title="鍵盤快捷鍵（按 ? 也可以）">⌨ 快捷鍵</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY · <a href="../" style="color:inherit">📱 手機版</a></div>
 </header>
 
@@ -1000,21 +1000,26 @@ function queueRender(){
   renderQueued=true;
   requestAnimationFrame(()=>{renderQueued=false;render();});
 }
+/* 拖曳時要不要降成半解析度（v6.4）：
+   完整畫質一格算得比 FAST_BUDGET 快，就一直用完整畫質 → 放手時畫面完全不會跳；
+   太慢才降解析度，而且一次拖曳中只切一次（不會糊/清楚來回閃）。
+   降解析度時只有「色彩」用半解析度算，顆粒/灰塵/暗角/日期/邊框照完整尺寸畫（pipeline 的 finishAt），
+   調色也用完整精度的 LUT（不再用 GRADE_FAST 的粗 LUT），所以放手時只會變銳利一點，顏色與質感不變。 */
+const FAST_BUDGET=40;
+let _fullMs=0, _dragLow=false;
 function render(){
   const p=cur(); if(!p||!previewOriginal)return;
-  const low=!!(interacting && previewLowCanvas);
-  let out;
-  GRADE_FAST=low;
+  if(!interacting) _dragLow=false;
+  else if(!_dragLow && _fullMs>FAST_BUDGET) _dragLow=true;
+  const low=!!(interacting && _dragLow && previewLowCanvas);
   const meta={photo:p,frameNo:currentIdx+1};
-  try{
-    out=low ? pipeline(previewLow,p.settings,p.seed,!compareOn,previewLowCanvas,meta)
-            : pipeline(previewOriginal,p.settings,p.seed,!compareOn,previewOriginalCanvas,meta);
-  }finally{ GRADE_FAST=false; }
-  const sx=low ? previewOriginalCanvas.width/previewLowCanvas.width : 1;
-  const sy=low ? previewOriginalCanvas.height/previewLowCanvas.height : 1;
-  cv.width=Math.round(out.width*sx);cv.height=Math.round(out.height*sy);
-  if(low){ ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality='low'; }
-  ctx.drawImage(out,0,0,cv.width,cv.height);
+  if(low) meta.finishAt=[previewOriginalCanvas.width,previewOriginalCanvas.height];
+  const t0=performance.now();
+  const out=low ? pipeline(previewLow,p.settings,p.seed,!compareOn,previewLowCanvas,meta)
+                : pipeline(previewOriginal,p.settings,p.seed,!compareOn,previewOriginalCanvas,meta);
+  cv.width=out.width;cv.height=out.height;
+  ctx.drawImage(out,0,0);
+  if(!low) _fullMs=performance.now()-t0;
   if(compareOn){
     const sx=Math.round(cv.width*splitRatio);
     if(sx>0)ctx.drawImage(previewOriginalCanvas,0,0,sx,cv.height,0,0,sx,cv.height);
