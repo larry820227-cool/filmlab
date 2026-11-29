@@ -1,8 +1,8 @@
 /* 手機版 /filmlab/ 的 Service Worker
    ⚠ 每次發版 CACHE 加一；engine.js 改了，ASSETS 裡的 ?v= 也要跟 index.html 一致
    /pro/ 底下歸電腦版自己的 pro/sw.js 管，這裡一律不碰 */
-const CACHE='filmlab-v67';
-const ASSETS=['./','./index.html','./engine.js?v=65','./jszip.min.js','./manifest.json','./icon-192.png','./icon-512.png'];
+const CACHE='filmlab-v68';
+const ASSETS=['./','./index.html','./engine.js?v=66','./jszip.min.js','./manifest.json','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));
 });

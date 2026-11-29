@@ -28,10 +28,17 @@ https://larry820227-cool.github.io/filmlab/
 ## 發版檢查表
 1. 改了 `engine.js` → 兩個 index.html 的 `engine.js?v=NN` 和兩個 sw.js 的 ASSETS 裡的 `?v=NN` 一起加一
 2. 改了哪一版就把那一版 sw.js 的 `CACHE` 加一（改引擎＝兩版都加）
-3. 測試：抽 `<script>` 跑 `node --check`；用無頭 Edge（puppeteer-core）把舊版／手機版／電腦版的 `renderFullCanvas` 與 `pipeline` 逐像素比對（顆粒圖塊用 Math.random，比對前要固定種子並清 `grainTile`）
+3. 測試：抽 `<script>` 跑 `node --check`；改手機版介面或引擎要跑 `tests/mobile_feature_test.js`（每個控制項實際操作、看預覽/輸出有沒有變）；用無頭 Edge（puppeteer-core）把舊版／手機版／電腦版的 `renderFullCanvas` 與 `pipeline` 逐像素比對（顆粒圖塊用 Math.random，比對前要固定種子並清 `grainTile`）
 4. 只動介面的修改，只改那一版的 index.html；兩版邏輯本來就不同，不要硬抽共用介面
 
 ## 版本
+- v6.8（2026-11-30）：全功能逐一檢查（`tests/mobile_feature_test.js`，138 項）後修「調了沒變化」的問題，**引擎有改（兩版都受影響）**：
+  - 黑色／白色／分級三區改依「濾鏡實際的亮度範圍」作用（`filmRange(settings)`：黑→白跑一次濾鏡取 OKLab L 的最小/最大，傳進 `bakeGradeLUT(g,N,rg)`／`gradePixelPass(img,g,rg)`）。以前黑色只動 L<0.38，多數濾鏡把黑抬到 0.3 以上 → 黑色 ±100 完全沒效果
+  - 灰塵刮痕重寫：數量與大小照照片長邊比例（預覽和下載同一組），有點、毛髮、直向刮痕；以前 1～2px 在手機上看不到，且數量隨解析度變
+  - 遮罩的亮部／陰影加強（0.2→0.3、範圍放寬）
+  - 手機版「調整」連點兩下改回到這支濾鏡原本的值（含個人預設），不再一律歸 0／全域預設；正負值參數卡在 0，其他不卡
+  - 手機版加「🎲 換一組樣式」（選到漏光／灰塵才出現，換 `photo.seed`）
+  - 會讓舊設定碼裡有用到白色／黑色／分級的照片看起來略有不同（本來就幾乎沒效果的才會明顯變）
 - v6.7（2026-11-28）：手機版改成 iPhone「照片」式：有照片時工具區常駐（不再收起、`.panel-mask` 不開）、縮圖列夾在照片與工具區中間（`--strip-h`）、照片在剩下空間置中（修 `wrap.style.display` 被設成 block 的 bug）、拿掉「全選／全不選」；所有滑桿換成轉盤（`makeDial`：上排圓圈＝參數，下排刻度尺撥動、預設值卡一下、甩有慣性、連點圓圈兩下歸零）。轉盤底下原本的 `<input type=range>` 都還在（藏起來），轉盤改 value 再丟 input/change 事件，原本的調整程式沒動
 - v6.6（2026-11-27）：手機版局部調整介面（漸層／圓形／筆刷，手指操作）。只改 index.html＋sw.js，引擎沒動
 - v6.5（2026-11-27）：電腦版局部調整（遮罩）：線性漸層／放射狀／筆刷，每個遮罩有曝光/對比/亮部/陰影/色溫/色調/飽和度/清晰度。算圖在 engine.js（`maskAlpha`、`bakeMaskLUT`、`applyMasks`），套在全域調色＋細節之後、柔焦/光暈/顆粒之前；預覽與下載同一套 CPU 程式（逐像素相同）。手機版介面還沒做
@@ -84,4 +91,5 @@ https://larry820227-cool.github.io/filmlab/
 - 8-bit 管線（JPEG），大幅拉亮暗部可能有色階斷層
 - 沒有自動選天空/人物、去除雜物、降噪、鏡頭校正
 - 輸出不保留 EXIF
+- 分級的色相／混合／平衡：三個區域的飽和度和明度都是 0 時本來就不會有變化（測試裡標「預期不變」）；筆刷大小／流量只影響之後畫的筆
 - 手機版轉盤：`dialFromRows` 會把容器內的 `.g-row` 換成轉盤（調色、遮罩），新增 `.g-row` 滑桿的地方要記得呼叫；`refreshDials()` 在 render 後與點面板後重畫

@@ -234,15 +234,19 @@ function _lookup(tab,v){ /* v: 0..1 浮點 */
 }
 
 /* ── 光線：作用在 OKLab 亮度上的色調曲線（強制單調） ── */
-function toneTable(g){
+/* v6.8：白色／黑色依「這支濾鏡實際的亮度範圍」作用（rg={lo,hi}，OKLab L）。
+   以前固定只動 L<0.38 的暗部，但多數濾鏡會把黑色抬到 0.3 以上 → 黑色滑桿完全沒效果 */
+function toneTable(g,rg){
   const N=1024, t=new Float32Array(N+1);
+  const lo=rg?rg.lo:0, hi=rg?rg.hi:1, span=Math.max(0.25,hi-lo);
+  const bA=g.bl<0?Math.max(0.12,lo*0.75):0.12, wA=g.wh>0?Math.max(0.12,(1-hi)*0.75):0.12;
   const bell=(x,c,w)=>{ const u=(x-c)/w; return u*u<1?(1-u*u)*(1-u*u):0; };
   let prev=0;
   for(let i=0;i<=N;i++){
     const L=i/N;
     let v=L;
-    v+=g.bl/100*0.09*(1-_smooth(0,0.38,L));
-    v+=g.wh/100*0.09*_smooth(0.62,1,L);
+    v+=g.bl/100*bA*(1-_smooth(lo,lo+0.4*span,L));
+    v+=g.wh/100*wA*_smooth(hi-0.5*span,hi,L);
     v=Math.min(1,Math.max(0,v));
     if(v<prev) v=prev;            /* 不允許亮度反轉 */
     t[i]=prev=v;
@@ -257,13 +261,30 @@ let _gradeLutKey='', _gradeLut=null;
 function gradeKey(g){
   return JSON.stringify([g.wh,g.bl,g.vib,g.curve,g.hsl,g.cg]);
 }
-function bakeGradeLUT(g,N){
+/* 濾鏡輸出的亮度範圍（黑→白各跑一次濾鏡），給白色/黑色/分級當基準 */
+const _frCache=new Map();
+function filmRange(settings){
+  if(!settings||!settings.opts) return null;
+  const o=settings.opts, key=JSON.stringify([settings.filmId,o.strength,o.exp,o.contrast,o.sat,o.temp,o.tint,o.fade]);
+  const hit=_frCache.get(key); if(hit) return hit;
+  const n=17, img=new ImageData(n,1), d=img.data;
+  for(let i=0;i<n;i++){ const v=Math.round(i/(n-1)*255); d[i*4]=d[i*4+1]=d[i*4+2]=v; d[i*4+3]=255; }
+  const f=findFilm(settings.filmId)||PRESETS[0];
+  if(f.type==='lut') lutPixelPass(img,o,f); else presetPixelPass(img,f,o);
+  let lo=1, hi=0;
+  for(let i=0;i<n;i++){ const L=rgb2oklab(d[i*4]/255,d[i*4+1]/255,d[i*4+2]/255)[0]; if(L<lo)lo=L; if(L>hi)hi=L; }
+  const r={lo:+Math.max(0,lo).toFixed(3), hi:+Math.min(1,hi).toFixed(3)};
+  _frCache.set(key,r); if(_frCache.size>40) _frCache.delete(_frCache.keys().next().value);
+  return r;
+}
+function bakeGradeLUT(g,N,rg){
   N=N||GRADE_LUT_N;
-  const key=N+'|'+gradeKey(g);
+  const key=N+'|'+gradeKey(g)+'|'+(rg?rg.lo+','+rg.hi:'');
   if(key===_gradeLutKey && _gradeLut) return _gradeLut;
   const N1=N-1;
   const data=new Float32Array(N*N*N*3);
-  const tone=toneTable(g), toneOn=!!(g.wh||g.bl);
+  const tone=toneTable(g,rg), toneOn=!!(g.wh||g.bl);
+  const rLo=rg?rg.lo:0, rSpan=rg?Math.max(0.25,rg.hi-rg.lo):1;
   const cR=curveTable(g.curve.rgb), cr=curveTable(g.curve.r), cg_=curveTable(g.curve.g), cb=curveTable(g.curve.b);
   const curveOn=!['rgb','r','g','b'].every(k=>curveIsIdentity(g.curve[k]));
   const bands=HSL_BANDS.map(b=>g.hsl[b.id]);
@@ -330,7 +351,7 @@ function bakeGradeLUT(g,N){
       A=C*Math.cos(hr); B=C*Math.sin(hr);
       /* 4. 顏色分級 */
       if(cgOn){
-        const t=Math.min(1,Math.max(0,L));
+        const t=Math.min(1,Math.max(0,(L-rLo)/rSpan));   /* 分級區域也照濾鏡亮度範圍分 */
         const ws=1-_smooth(pivot-width,pivot+width*0.25,t);
         const wh=_smooth(pivot-width*0.25,pivot+width,t);
         const wm=Math.max(0,1-Math.pow((t-pivot)/(width*1.6),2));
@@ -347,9 +368,9 @@ function bakeGradeLUT(g,N){
 }
 
 /* ── 套用 3D LUT（三線性內插） ── */
-function gradePixelPass(imgData,g){
+function gradePixelPass(imgData,g,rg){
   if(!g || gradeGlobalNeutral(g)) return imgData;
-  const lut=bakeGradeLUT(g,GRADE_FAST?GRADE_LUT_FAST_N:GRADE_LUT_N);
+  const lut=bakeGradeLUT(g,GRADE_FAST?GRADE_LUT_FAST_N:GRADE_LUT_N,rg);
   const d=imgData.data, N=lut.size, NN=N*N, data=lut.data, N1=N-1, s=N1/255;
   for(let i=0;i<d.length;i+=4){
     const x=d[i]*s, y=d[i+1]*s, z=d[i+2]*s;
@@ -472,7 +493,7 @@ function getCombinedLUT(settings){
   }
   const f=findFilm(settings.filmId)||PRESETS[0], o=settings.opts;
   if(f.type==='lut') lutPixelPass(img,o,f); else presetPixelPass(img,f,o);
-  if(settings.grade) gradePixelPass(img,settings.grade);
+  if(settings.grade) gradePixelPass(img,settings.grade,filmRange(settings));
   _clutKey=key; _clut={img,key};
   return _clut;
 }
@@ -941,25 +962,31 @@ function applyGrain(canvas,amt){
       c.drawImage(tile,x,y,size,size);
   c.restore();
 }
+/* v6.8 灰塵刮痕：以前的點只有 1～2px、手機上看不到，而且數量跟解析度有關（預覽和下載不一樣）。
+   現在數量與大小都照「照片長邊」比例算 → 預覽和下載同一組灰塵；有點、毛髮、直向刮痕 */
 function applyDust(canvas,amt,rng){
   if(amt<=0)return;
   const c=canvas.getContext('2d');
-  const w=canvas.width,h=canvas.height;
-  const n=Math.round(amt/100*60*(w*h)/(1300*900));
+  const w=canvas.width,h=canvas.height,u=Math.max(w,h)/1300,a=amt/100;
+  const nDot=Math.round(a*150*Math.min(w,h)/Math.max(w,h)), nHair=Math.round(a*9), nScr=a>0.2?Math.round(a*3):0;
+  const col=(light,al)=>light?'rgba(255,252,245,'+al+')':'rgba(22,19,16,'+al+')';
   c.save();
-  for(let i=0;i<n;i++){
-    const x=rng()*w,y=rng()*h;
-    const light=rng()>0.3;
-    c.fillStyle=light?'rgba(255,252,245,'+(0.25+rng()*0.45)+')'
-                     :'rgba(20,18,15,'+(0.2+rng()*0.3)+')';
-    if(rng()>0.85){
-      c.save();c.translate(x,y);c.rotate(rng()*Math.PI);
-      c.fillRect(0,0,1+rng()*1.5,8+rng()*30*(w/1300));
-      c.restore();
-    }else{
-      const r=(0.5+rng()*1.8)*(w/1300);
-      c.beginPath();c.arc(x,y,r,0,7);c.fill();
-    }
+  for(let i=0;i<nDot;i++){
+    const x=rng()*w,y=rng()*h,light=rng()>0.3,q=rng();
+    c.fillStyle=col(light,light?0.4+rng()*0.45:0.3+rng()*0.35);
+    c.beginPath();c.arc(x,y,(0.9+q*q*3.4)*u,0,7);c.fill();
+  }
+  c.lineCap='round';
+  for(let i=0;i<nHair;i++){
+    const x=rng()*w,y=rng()*h,L=(18+rng()*70)*u,an=rng()*Math.PI*2,bend=(rng()-0.5)*L*0.9;
+    const x1=x+Math.cos(an)*L,y1=y+Math.sin(an)*L;
+    c.strokeStyle=col(rng()>0.35,0.45+rng()*0.35);c.lineWidth=(0.9+rng()*0.9)*u;
+    c.beginPath();c.moveTo(x,y);c.quadraticCurveTo((x+x1)/2-Math.sin(an)*bend,(y+y1)/2+Math.cos(an)*bend,x1,y1);c.stroke();
+  }
+  for(let i=0;i<nScr;i++){
+    const x=rng()*w,y0=rng()*h*0.5,y1=y0+h*(0.35+rng()*0.65),dx=(rng()-0.5)*12*u;
+    c.strokeStyle=col(true,0.22+rng()*0.25);c.lineWidth=(0.7+rng()*0.6)*u;
+    c.beginPath();c.moveTo(x,y0);c.lineTo(x+dx,y1);c.stroke();
   }
   c.restore();
 }
@@ -1189,7 +1216,7 @@ function pipeline(sourceImgData, settings, seed, withFrame, srcCanvas, meta){
   const f=findFilm(settings.filmId)||PRESETS[0];
   if(f.type==='lut'){ lutPixelPass(copy,o,f); }
   else{ presetPixelPass(copy,f,o); }
-  gradePixelPass(copy,settings.grade);
+  gradePixelPass(copy,settings.grade,filmRange(settings));
   c.putImageData(copy,0,0);
   applyGradeDetail(work,settings.grade);
   }
@@ -1263,7 +1290,7 @@ function renderFullCanvas(photo,frameNo){
   const f=findFilm(photo.settings.filmId)||PRESETS[0];
   if(f.type==='lut'){ lutPixelPass(copy,o,f); }
   else{ presetPixelPass(copy,f,o); }
-  gradePixelPass(copy,photo.settings.grade);
+  gradePixelPass(copy,photo.settings.grade,filmRange(photo.settings));
   c.putImageData(copy,0,0);
   applyGradeDetail(work,photo.settings.grade);
   applyMasks(work,photo.settings.masks);   /* v6.5 局部調整 */
@@ -1384,8 +1411,8 @@ function bakeMaskLUT(a){
   for(let z=0,o=0;z<N;z++)for(let y=0;y<N;y++)for(let x=0;x<N;x++,o+=3){
     const lab=_lin2oklab(_s2l(x/N1)*ev,_s2l(y/N1)*ev,_s2l(z/N1)*ev);
     let L=lab[0], A=lab[1], B=lab[2];
-    if(sh){ const w=Math.max(0,1-L/0.75); L+=sh*0.2*w*w; }                 /* 陰影：只動暗部 */
-    if(hi){ const w=Math.max(0,(L-0.25)/0.75); L+=hi*0.2*w*w; }            /* 亮部：只動亮部 */
+    if(sh){ const w=Math.max(0,1-L/0.85); L+=sh*0.3*w*w; }                 /* 陰影：只動暗部（v6.8 加強，以前 +100 也很難看出來） */
+    if(hi){ const w=Math.max(0,(L-0.15)/0.85); L+=hi*0.3*w*w; }            /* 亮部：只動亮部 */
     if(ct) L=0.5+(L-0.5)*(1+ct*0.5);                                        /* 對比：以中間調為軸 */
     if(tp) B+=tp*0.045;                                                     /* 色溫：藍↔黃 */
     if(tn) A+=tn*0.04;                                                      /* 色調：綠↔洋紅 */
