@@ -857,15 +857,14 @@ function makeBlurred(src,strength){
 }
 function applySoft(canvas,amt){
   if(amt<=0)return;
-  const c=canvas.getContext('2d');
-  const rad=Math.max(2,canvas.width/900*(4+amt/8));
-  const blur1=makeBlurred(canvas,rad);
-  const blur2=makeBlurred(canvas,rad*1.6);
+  const a=Math.min(1,amt/100), c=canvas.getContext('2d'), u=canvas.width/900;
+  const blur1=makeBlurred(canvas,Math.max(2,u*(3+5*a)));
+  const blur2=makeBlurred(canvas,Math.max(3,u*(9+15*a)));
   c.save();
-  c.globalAlpha=Math.min(0.6,amt/100*0.65);
+  c.globalAlpha=0.5*Math.pow(a,0.55);
   c.drawImage(blur1,0,0);
   c.globalCompositeOperation='lighten';
-  c.globalAlpha=Math.min(0.35,amt/100*0.4);
+  c.globalAlpha=0.65*Math.pow(a,0.6);
   c.drawImage(blur2,0,0);
   c.restore();
 }
