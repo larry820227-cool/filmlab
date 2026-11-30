@@ -10,7 +10,7 @@ https://larry820227-cool.github.io/filmlab/
 
 ## 檔案（v6.3 起拆成手機版／電腦版）
 - `engine.js`：**兩版共用的調色引擎**（濾鏡資料、調色、LUT、GPU、質感、邊框、`pipeline`、`renderFullCanvas`、設定碼、LUT 包載入）。不碰 DOM 元素；要通知介面走 `FL_HOOKS`。一般 script（非 module），函式即全域
-- `lens.js`（v7.0）：**兩版共用的鏡頭模擬**（XF35mm F1.4 R 景深）；`lens-worker.js` 在背景跑 AI；`models/`（Depth Anything V2 Small＋UltraFace，授權見 models/README.md）、`vendor/ort/`（onnxruntime-web wasm）
+- `lens.js`（v7.0）：**兩版共用的鏡頭模擬**（XF35mm F1.4 R 景深）；`lens-worker.js` 在背景跑 AI；`models/`（Depth Anything V2 Small＋UltraFace＋MODNet，授權見 models/README.md）、`vendor/ort/`（onnxruntime-web wasm）
 - `jszip.min.js`：JSZip 3.10.1（原本內嵌，抽出來共用）
 - `index.html`：**手機版**介面（`/filmlab/`）。不論螢幕寬度都用手機版面；寬螢幕會置中成 600px 並顯示「開電腦版」
 - `pro/index.html`：**電腦版**介面（`/filmlab/pro/`）。右側面板全展開、預覽解析度依螢幕給到 2400px（GPU 時）、鍵盤快捷鍵（? 看表）
@@ -33,7 +33,13 @@ https://larry820227-cool.github.io/filmlab/
 4. 只動介面的修改，只改那一版的 index.html；兩版邏輯本來就不同，不要硬抽共用介面
 
 ## 版本
-- v7.2（2026-11-30）：**鏡頭：人的邊緣不再半糊**（lens.js）。①`_lensSnap`：AI 遠近圖在交界是漸層 → 加權中位數（13×13、顏色越像權重越大、只在遠近有落差的地方做、2 次）把邊切在照片顏色真正變化處，再用 r=1 導向濾波去鋸齒（每張照片多約 1 秒，有快取）②散景層平均顏色時只算同一個遠近的點（頭外圍不再有一圈暗暈）③大光斑雜點抹平改 3 次、鄰居相似度跟著模糊大小放寬 ④散景層放大前 1-2-1 柔一下（只在模糊 ≥1px 處）→ 存大圖時糊掉的地方不再有一格一格鋸齒 ⑤取樣密度 /1.8→/1.2、上限 400→600。試過 MODNet 人像去背（Xenova/modnet），團體照/全身照會漏人、把腿縫當人，沒採用
+- v7.3（2026-11-30）：**鏡頭：近拍單人照臉不再糊＋單人照人像輪廓**（lens.js，模型 `models/modnet-q8.onnx`）
+  - 臉糊的原因：只有一兩張臉時 β=0（最遠處當無限遠），AI 把近拍的人「起伏」放大 3～4 倍（臉中間 p10–p90 遠近差換算成 8～10cm，實際 2～3cm）→ f/1.4 時連對焦的臉都糊（v7.0～7.2 都有，團體照臉小不明顯）
+  - 修法：`_lensCalibrate` 多記最大那張臉中間（x 30–70%、y 20–60%）的遠近起伏 `rel`／`relN`；算模糊圈前把離對焦點的差 d 換成 d − t·tanh(d/t)，t＝rel·(nf/relN)²（夾在 0.008～0.12，沒臉用 0.012）→ 對焦附近一層變清楚、背景幾乎不變（團體照前後平均差 0.1～0.4）
+  - 單人照（`_lensSinglePerson`：最大臉高 ≥ 長邊 6%，且其他臉都 < 它的 40%）才另外跑 MODNet（Apache-2.0，6.6MB，短邊 512）→ `photo.matte`；對齊裁切後檢查：輪廓裡比背景中位數還遠的點 >8% 就不用
+  - 用法：①`_lensSnap` 的權重再乘「鄰居是不是人跟自己一樣」（σ=0.15），輪廓交界帶也做 → 交界切在輪廓上 ②合成時輪廓半透明處（頭髮）「人」那部分用附近人身上的模糊程度 `pc`（M>0.5 的 |coc| 盒平均）→ 對焦在人時髮絲自然、對焦在背景時人照樣糊
+  - 團體照不跑 MODNet（v7.2 測過：會漏人、把腿縫當人）
+- v7.2（2026-11-30）：**鏡頭：人的邊緣不再半糊**（lens.js）。①`_lensSnap`：AI 遠近圖在交界是漸層 → 加權中位數（13×13、顏色越像權重越大、只在遠近有落差的地方做、2 次）把邊切在照片顏色真正變化處，再用 r=1 導向濾波去鋸齒（每張照片多約 1 秒，有快取）②散景層平均顏色時只算同一個遠近的點（頭外圍不再有一圈暗暈）③大光斑雜點抹平改 3 次、鄰居相似度跟著模糊大小放寬 ④散景層放大前 1-2-1 柔一下（只在模糊 ≥1px 處）→ 存大圖時糊掉的地方不再有一格一格鋸齒 ⑤取樣密度 /1.8→/1.2、上限 400→600。試過 MODNet 人像去背（Xenova/modnet），團體照/全身照會漏人、把腿縫當人，沒採用（v7.3 改成只在單人照用）
 - v7.1（2026-11-30）：**手機版照片變大、工具區變矮**：index.html 最後一段 `v7.1 版面` CSS 蓋過舊規則。上方按鈕列 `--top-h`（照片不再被按鈕蓋住）、分頁列 `--tab-h`（Home 條上方少留 12px）、工具區內距/轉盤圓圈 36px/刻度尺 32px/縮圖 38×28 都縮小；鏡頭分頁拿掉標題列和三行說明（說明併進提示文字）。iPhone 14 尺寸鏡頭分頁的直式照片高 339→504px。mobile_feature_test 固定照片亂數種子，「拉到最大」另外看明顯變了的像素比例（灰塵是點點，平均差本來就小）
 - v7.0（2026-11-30）：**鏡頭分頁：模擬 FUJINON XF35mm F1.4 R 大光圈景深**（`lens.js`＋`lens-worker.js`，手機、電腦版共用；手機版新增第 8 個分頁「◎ 鏡頭」，電腦版在構圖下面）
   - AI：Depth Anything V2 Small（int8，27MB，`models/`）判斷遠近＋UltraFace RFB-640（1.5MB）找人臉；onnxruntime-web 1.20.1 wasm 版放在 `vendor/ort/`（GitHub Pages 沒有 COOP/COEP → 單執行緒）。在 worker 跑，失敗才改主執行緒。一張照片算一次 → `photo.depth`（灰階 canvas，原圖方向）、`photo.faces`、`photo.lensCal`

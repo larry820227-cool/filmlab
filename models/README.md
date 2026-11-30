@@ -11,3 +11,8 @@
 - 用途：自動對焦對在臉上、用臉的大小推算拍攝距離
 
 執行環境：`vendor/ort/` 是 onnxruntime-web 1.20.1（MIT，見 LICENSE），只放 wasm 版需要的三個檔
+
+`modnet-q8.onnx`：MODNet 人像去背（int8 量化，6.6MB）
+- 來源：https://huggingface.co/Xenova/modnet （`onnx/model_quantized.onnx`）
+- 原始專案：https://github.com/ZHKKKe/MODNet （Apache-2.0）
+- 用途：只有單人照（一張主要的臉）才跑，讓鏡頭模糊的人物邊緣（頭髮）切得準

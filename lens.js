@@ -23,6 +23,7 @@
 const LENS_BASE=(()=>{ try{ return new URL('.',document.currentScript.src).href; }catch(e){ return new URL('./',location.href).href; } })();
 const LENS_MODEL=LENS_BASE+'models/depth-anything-v2-small-q8.onnx';
 const LENS_FACE_MODEL=LENS_BASE+'models/ultraface-rfb-640.onnx';
+const LENS_MATTE_MODEL=LENS_BASE+'models/modnet-q8.onnx';
 const LENS_STOPS=[0,1.4,2,2.8,4,5.6,8,11,16];
 const LENS_DISTS=[0.3,0.35,0.4,0.5,0.6,0.7,0.8,1,1.2,1.5,2,2.5,3,4,5,7,10];
 const LENS_RES=800;          /* 景深圖/散景層的長邊 */
@@ -120,13 +121,34 @@ async function _lensFaces(img){
   for(const c of cand){ if(keep.every(k=>iou(k,c)<0.3)) keep.push(c); if(keep.length>=60) break; }
   return keep;
 }
+/* 單人照？只有一張「主要」的臉（比它小很多的路人不算），而且臉不能太小（全身照、遠景不用）
+   → 才另外跑人像輪廓 AI。團體照用它會漏人、把腿縫當人，所以只在單人時用 */
+function _lensSinglePerson(faces,W,H){
+  if(!faces.length) return false;
+  const hs=faces.map(f=>(f.y1-f.y0)*H/Math.max(W,H)), hm=Math.max(...hs);
+  return hm>=0.06 && hs.filter(h=>h>=hm*0.4).length===1;
+}
+/* 人像輪廓（MODNet，Apache-2.0）：回傳灰階 canvas（白＝人，原圖方向），頭髮會是半透明 */
+async function _lensMatte(img){
+  const W=img.naturalWidth||img.width, H=img.naturalHeight||img.height, s=512/Math.min(W,H);
+  const w=Math.max(32,Math.round(W*s/32)*32), h=Math.max(32,Math.round(H*s/32)*32);
+  const d=_lensPixels(img,w,h), n=w*h, f=new Float32Array(3*n);
+  for(let i=0;i<n;i++) for(let k=0;k<3;k++) f[k*n+i]=(d[i*4+k]/255-0.5)/0.5;
+  const r=(await _lensRun(LENS_MATTE_MODEL,f,[1,3,h,w],false)).outs[0];
+  const ow=r.dims[r.dims.length-1], oh=r.dims[r.dims.length-2];
+  const c=document.createElement('canvas'); c.width=ow; c.height=oh;
+  const x=c.getContext('2d'), id=x.createImageData(ow,oh);
+  for(let i=0;i<ow*oh;i++){ const v=Math.round(Math.min(1,Math.max(0,r.data[i]))*255); id.data[i*4]=id.data[i*4+1]=id.data[i*4+2]=v; id.data[i*4+3]=255; }
+  x.putImageData(id,0,0);
+  return c;
+}
 /* 用人臉校正距離：臉的實際高度差不多（約 22cm），臉框越小＝越遠。
    AI 的視差只知道「相對遠近」（差一個比例和一個位移），用臉框高度 h（佔對角線比例）回推：
      h ≈ c·(n+β)  → 任何一點的距離 s = LENS_FACE_F/(c·(n+β))
    兩張以上不同遠近的臉 → 比例和位移都求得出來；只有一張臉 → 位移當 0（最遠處當無限遠） */
 const LENS_FACE_H=0.22, LENS_FACE_F=LENS_F*LENS_FACE_H*1000/LENS_DIAG;   /* s(mm)·h = 這個常數 */
 function _lensCalibrate(faces,dd,ow,oh,W,H){
-  const diag=Math.hypot(W,H), pts=[];
+  const diag=Math.hypot(W,H), pts=[]; let rel=0, relN=0, relH=0;
   for(const f of faces){
     const v=[], bx0=f.x0+(f.x1-f.x0)*0.3, bx1=f.x1-(f.x1-f.x0)*0.3, by0=f.y0+(f.y1-f.y0)*0.2, by1=f.y1-(f.y1-f.y0)*0.4;
     for(let y=Math.floor(by0*oh);y<=Math.ceil(by1*oh);y++) for(let x=Math.floor(bx0*ow);x<=Math.ceil(bx1*ow);x++){
@@ -135,8 +157,11 @@ function _lensCalibrate(faces,dd,ow,oh,W,H){
     v.sort((a,b)=>a-b);
     const n=v[v.length>>1], h=(f.y1-f.y0)*H/diag;
     if(n>0.02 && h>0.004) pts.push({n,h});
+    /* 最大那張臉中間（眼睛到鼻子）的遠近起伏：AI 會把近拍的臉起伏放大好幾倍 → 之後拿來當「這張照片裡的人有多厚」 */
+    if(h>relH && v.length>=9){ relH=h; relN=n; rel=v[Math.floor((v.length-1)*0.9)]-v[Math.floor((v.length-1)*0.1)]; }
   }
-  if(!pts.length) return {c:0,beta:0,n:0};
+  const R={rel,relN};
+  if(!pts.length) return {c:0,beta:0,n:0,...R};
   const med=a=>{ a.sort((x,y)=>x-y); return a[a.length>>1]; };
   const ns=pts.map(p=>p.n), spread=Math.max(...ns)-Math.min(...ns);
   if(pts.length>=3 && spread>=0.08){
@@ -144,10 +169,10 @@ function _lensCalibrate(faces,dd,ow,oh,W,H){
     for(let i=0;i<pts.length;i++) for(let j=i+1;j<pts.length;j++){ const dn=pts[j].n-pts[i].n; if(Math.abs(dn)>0.04) sl.push((pts[j].h-pts[i].h)/dn); }
     if(sl.length){
       const c=med(sl), b=med(pts.map(p=>p.h-c*p.n)), beta=c>0?b/c:-1;
-      if(c>0 && beta>-0.02) return {c,beta:Math.min(10,Math.max(0,beta)),n:pts.length,fit:true};
+      if(c>0 && beta>-0.02) return {c,beta:Math.min(10,Math.max(0,beta)),n:pts.length,fit:true,...R};
     }
   }
-  return {c:med(pts.map(p=>p.h/p.n)),beta:0,n:pts.length,fit:false};
+  return {c:med(pts.map(p=>p.h/p.n)),beta:0,n:pts.length,fit:false,...R};
 }
 /* 自動距離（公尺）：有臉就用臉校正；沒有就當 2 公尺 */
 function lensAutoDist(photo,nf){
@@ -190,6 +215,11 @@ function ensureDepth(photo){
     let faces=[];
     try{ faces=await _lensFaces(img); }catch(err){ console.warn('人臉偵測失敗（改用畫面中央對焦）',err); }
     photo.faces=faces; photo.lensCal=_lensCalibrate(faces,id.data,ow,oh,W,H);
+    photo.matte=null;
+    if(_lensSinglePerson(faces,W,H)){
+      _lensStatus('找人像輪廓…');
+      try{ photo.matte=await _lensMatte(img); }catch(err){ console.warn('人像輪廓失敗（照一般方式算）',err); }
+    }
     photo.depth=dc; photo.depthMs=performance.now()-t0;
     _lensStatus('');
     return dc;
@@ -234,11 +264,16 @@ function _guided(I,P,w,h,r,eps){
    只在遠近有落差的地方做：看周圍 13×13 的點，顏色跟自己越像的權重越大，取遠近值的「中位數」
    → 交界變成乾淨的一刀，切在照片顏色真正變化的地方（不會有半糊的中間值） */
 const _WMF_C=(()=>{ const t=new Float32Array(12289); for(let i=0;i<t.length;i++) t[i]=Math.exp(-(i*16)/(2*20*20)); return t; })();
-function _lensSnap(rgb,P,w,h,iters){
+const _WMF_M=(()=>{ const t=new Float32Array(257); for(let i=0;i<t.length;i++) t[i]=Math.exp(-((i/256)**2)/(2*0.15*0.15)); return t; })();
+/* M（單人照才有）＝人像輪廓：鄰居「是不是人」跟自己一樣才算數 → 交界切在輪廓上，顏色相近（黑髮配暗背景）也切得準 */
+function _lensSnap(rgb,P,w,h,iters,M){
   const R=6, NB=64, hist=new Float32Array(NB), hsum=new Float32Array(NB);
   const sp=new Float32Array((2*R+1)*(2*R+1));
   for(let dy=-R;dy<=R;dy++) for(let dx=-R;dx<=R;dx++) sp[(dy+R)*(2*R+1)+dx+R]=Math.exp(-(dx*dx+dy*dy)/(2*4*4));
-  let cur=P;
+  let cur=P, Mb=null;
+  /* 輪廓交界帶（附近有人也有背景）也要做 */
+  if(M){ Mb=new Uint8Array(w*h); const S=new Float32Array(w*h); for(let i=0;i<w*h;i++) S[i]=M[i]>0.5?1:0;
+    const A=_boxMean(S,w,h,R); for(let i=0;i<w*h;i++) Mb[i]=A[i]>0.02&&A[i]<0.98?1:0; }
   for(let it=0;it<iters;it++){
     /* 落差帶：附近 ±R 內遠近差 >0.025 的點 */
     const mx=new Float32Array(w*h), mn=new Float32Array(w*h);
@@ -247,13 +282,15 @@ function _lensSnap(rgb,P,w,h,iters){
       for(let y=0;y<h;y++) for(let x=0;x<w;x++){ let a=-1,b=2; for(let k=Math.max(0,y-R);k<=Math.min(h-1,y+R);k++){ const i=k*w+x; if(tx[i]>a)a=tx[i]; if(tn[i]<b)b=tn[i]; } mx[y*w+x]=a; mn[y*w+x]=b; } }
     const out=Float32Array.from(cur);
     for(let y=0;y<h;y++) for(let x=0;x<w;x++){
-      const i=y*w+x; if(mx[i]-mn[i]<0.025) continue;
+      const i=y*w+x; if(mx[i]-mn[i]<0.025 && !(Mb&&Mb[i])) continue;
+      const m0=M?M[i]:0;
       hist.fill(0); hsum.fill(0); let tot=0;
       const r0=rgb[i*4], g0=rgb[i*4+1], b0=rgb[i*4+2];
       for(let dy=-R;dy<=R;dy++){ const yy=y+dy; if(yy<0||yy>=h) continue;
         for(let dx=-R;dx<=R;dx++){ const xx=x+dx; if(xx<0||xx>=w) continue;
           const j=yy*w+xx, dr=rgb[j*4]-r0, dg=rgb[j*4+1]-g0, db=rgb[j*4+2]-b0;
-          const wt=_WMF_C[Math.min(12288,(dr*dr+dg*dg+db*db)>>4)]*sp[(dy+R)*(2*R+1)+dx+R];
+          let wt=_WMF_C[Math.min(12288,(dr*dr+dg*dg+db*db)>>4)]*sp[(dy+R)*(2*R+1)+dx+R];
+          if(M) wt*=_WMF_M[Math.round(Math.abs(M[j]-m0)*256)];
           const v=cur[j], bn=Math.min(NB-1,(v*NB)|0); hist[bn]+=wt; hsum[bn]+=wt*v; tot+=wt; } }
       let acc=0, half=tot/2;
       for(let k=0;k<NB;k++){ acc+=hist[k]; if(acc>=half){ out[i]=hist[k]>0?hsum[k]/hist[k]:cur[i]; break; } }
@@ -264,15 +301,28 @@ function _lensSnap(rgb,P,w,h,iters){
 }
 function _lensBase(photo){
   const key=JSON.stringify(photo.settings.crop);
-  if(photo._lb && photo._lb.key===key && photo._lb.depth===photo.depth) return photo._lb;
+  if(photo._lb && photo._lb.key===key && photo._lb.depth===photo.depth && photo._lb.matte===photo.matte) return photo._lb;
   const src=prepareSource(photo,LENS_RES), w=src.width, h=src.height;
   const dep=prepareSource(photo,LENS_RES,photo.depth);
   const rgb=src.getContext('2d').getImageData(0,0,w,h).data;
   const dd=dep.getContext('2d').getImageData(0,0,w,h).data;
   const I=new Float32Array(w*h), P=new Float32Array(w*h);
   for(let i=0;i<w*h;i++){ I[i]=(0.299*rgb[i*4]+0.587*rgb[i*4+1]+0.114*rgb[i*4+2])/255; P[i]=dd[i*4]/255; }
+  /* 單人照：人像輪廓對齊裁切；跟遠近圖對不上（輪廓裡有一堆遠的東西）就不用 */
+  let M=null;
+  if(photo.matte){
+    const md=prepareSource(photo,LENS_RES,photo.matte).getContext('2d').getImageData(0,0,w,h).data;
+    M=new Float32Array(w*h); const pv=[];
+    for(let i=0;i<w*h;i++){ M[i]=md[i*4]/255; if(M[i]>0.9) pv.push(P[i]); }
+    if(pv.length<w*h*0.01) M=null;
+    else{ /* 輪廓裡比背景中位數還遠的點超過 8% → 輪廓抓錯了 */
+      const bv=[]; for(let i=0;i<w*h;i++) if(M[i]<0.1) bv.push(P[i]);
+      bv.sort((a,b)=>a-b); const bm=bv.length?bv[bv.length>>1]:0; let bad=0;
+      for(const v of pv) if(v<bm) bad++;
+      if(bad>pv.length*0.08) M=null; }
+  }
   /* 先讓邊緣貼齊照片（加權中位數），再用很小的導向濾波去掉鋸齒 */
-  const snapped=_lensSnap(rgb,P,w,h,2);
+  const snapped=_lensSnap(rgb,P,w,h,2,M);
   const disp=_guided(I,snapped,w,h,1,0.0004);
   /* 線性光＋亮處還原（在 2 倍解析度做完再平均下來：小燈泡才不會先被縮小平均掉） */
   const big=prepareSource(photo,LENS_RES*2), bw=big.width, bh=big.height, bd=big.getContext('2d').getImageData(0,0,bw,bh).data;
@@ -282,7 +332,7 @@ function _lensBase(photo){
       const r=_S2L[bd[o]], g=_S2L[bd[o+1]], b=_S2L[bd[o+2]], k=_lensExpandK(Math.max(r,g,b));
       lin[t*3]+=r*k; lin[t*3+1]+=g*k; lin[t*3+2]+=b*k; cnt[t]++; } }
   for(let i=0;i<w*h;i++){ const c=cnt[i]||1; lin[i*3]/=c; lin[i*3+1]/=c; lin[i*3+2]/=c; }
-  photo._lb={key,depth:photo.depth,w,h,src,rgb,disp,lin,bokeh:null};
+  photo._lb={key,depth:photo.depth,matte:photo.matte,w,h,src,rgb,disp,lin,M,bokeh:null};
   return photo._lb;
 }
 /* 原圖上的點（0～1）→ 裁切旋轉後的位置（0～1），跟 prepareSource 同一套幾何 */
@@ -489,9 +539,14 @@ function _lensBokeh(photo,fast){
   const {w,h,disp}=lb, N=L.f, s=(L.dist||lensAutoDist(photo,nf))*1000, T=lensTraits(N);
   const K=LENS_F*LENS_F/(N*Math.max(1,s-LENS_F));            /* 無限遠的模糊圈（mm） */
   const pxPerMm=Math.hypot(w,h)/LENS_DIAG;
+  /* 對焦處附近的前後差先縮小（d − t·tanh(d/t)）：AI 會把近拍的人「起伏」放大 3～4 倍（臉的眼睛到鼻尖約 2～3cm，AI 給到 8～10cm）
+     → f/1.4 近拍時臉自己會糊。t＝主角臉中間的遠近起伏（離對焦點越遠的東西照舊糊，背景幾乎不受影響） */
+  const cal=photo.lensCal||{};
+  const tz=Math.min(0.12,Math.max(0.008,cal.rel>0&&cal.relN>0 ? cal.rel*Math.pow(nf/cal.relN,2) : 0.012));
   const coc=new Float32Array(w*h); let amax=0;
   for(let i=0;i<w*h;i++){
-    let r=K*(1-(disp[i]+beta)/(nf+beta))*pxPerMm/2;                           /* 半徑（px），正＝焦點後方 */
+    const dd=disp[i]-nf, dz=nf+dd-tz*Math.tanh(dd/tz);
+    let r=K*(1-(dz+beta)/(nf+beta))*pxPerMm/2;                           /* 半徑（px），正＝焦點後方 */
     r=Math.max(-LENS_RMAX,Math.min(LENS_RMAX,r));
     coc[i]=r; const a=Math.abs(r); if(a>amax) amax=a;
   }
@@ -576,14 +631,24 @@ function _lensBokeh(photo,fast){
     gc.getContext('2d').drawImage(makeBlurred(lb.src,Math.max(2,Math.hypot(w,h)/220)),0,0,w,h);
     glow=gc.getContext('2d').getImageData(0,0,w,h).data;
   }
-  lb.bokeh={key,px,coc,glow,T,w,h};
+  /* 單人照：輪廓半透明的地方（頭髮邊緣）＝一部分是人、一部分是背景
+     → 「人」那部分照附近人身上的模糊程度（pc），不會整片跟著背景糊；對焦在背景時人本來就糊，不受影響 */
+  let M=null, pc=null;
+  if(lb.M){
+    M=lb.M; const r=Math.max(3,Math.round(Math.max(w,h)/130)), a=new Float32Array(w*h), b=new Float32Array(w*h);
+    for(let i=0;i<w*h;i++) if(M[i]>0.5){ a[i]=Math.abs(coc[i]); b[i]=1; }
+    const A=_boxMean(a,w,h,r), B=_boxMean(b,w,h,r); pc=new Float32Array(w*h);
+    for(let i=0;i<w*h;i++) pc[i]=B[i]>0.01?A[i]/B[i]:99;
+  }
+  lb.bokeh={key,px,coc,glow,T,w,h,M,pc};
   return lb.bokeh;
 }
 
 /* ═══ 5. 合成到目標尺寸 ═══ */
 const _BAYER=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>(v+0.5)/16-0.5);
 function _lensComposite(bk,src){
-  const W=src.width, H=src.height, {w,h,px,coc,glow,T}=bk;
+  const W=src.width, H=src.height, {w,h,px,coc,glow,T,M,pc}=bk;
+  const alOf=cc=>{ if(cc>=1.25) return 1; if(cc<=0.35) return 0; const t=(cc-0.35)/0.9; return t*t*(3-2*t); };
   const out=document.createElement('canvas'); out.width=W; out.height=H;
   const oc=out.getContext('2d'); oc.drawImage(src,0,0);
   const id=oc.getImageData(0,0,W,H), d=id.data;
@@ -603,7 +668,9 @@ function _lensComposite(bk,src){
       const i00=r0+a, i01=r0+b, i10=r1+a, i11=r1+b;
       const w00=(1-f)*(1-fy), w01=f*(1-fy), w10=(1-f)*fy, w11=f*fy;
       const cc=Math.abs(coc[i00])*w00+Math.abs(coc[i01])*w01+Math.abs(coc[i10])*w10+Math.abs(coc[i11])*w11;
-      let al=0; if(cc>=1.25) al=1; else if(cc>0.35){ const t=(cc-0.35)/0.9; al=t*t*(3-2*t); }
+      let al=alOf(cc);
+      if(M && al>0){ const m=M[i00]*w00+M[i01]*w01+M[i10]*w10+M[i11]*w11;
+        if(m>0.01){ const ap=alOf(pc[i00]*w00+pc[i01]*w01+pc[i10]*w10+pc[i11]*w11); if(ap<al) al-=m*(al-ap); } }
       const o=(y*W+x)*4;
       let R=d[o], Gc=d[o+1], B=d[o+2];
       if(al>0){
