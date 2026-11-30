@@ -49,7 +49,7 @@ function lensTraits(N){
 function _lensStatus(s){ LENS.status=s; if(FL_HOOKS.lensStatus) FL_HOOKS.lensStatus(s); }
 function _lensOnMsg(m){
   if(m.type==='progress'){
-    if(m.phase==='download') _lensStatus(m.total?`下載 AI 模型 ${Math.round(m.loaded/m.total*100)}%（第一次才要，約 27MB）`:'下載 AI 模型…（第一次才要，約 27MB）');
+    if(m.phase==='download') _lensStatus(m.total?`下載 AI 模型 ${Math.round(m.loaded/m.total*100)}%（第一次才要，照片不會上傳）`:'下載 AI 模型…（第一次才要，照片不會上傳）');
     else if(m.phase==='init') _lensStatus('啟動 AI…');
     else if(m.phase==='infer') _lensStatus('AI 正在判斷遠近…');
     return;
@@ -71,7 +71,7 @@ async function _lensRunMain(model,input,dims,big){
       await new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=LENS_BASE+'vendor/ort/ort.wasm.min.js'; s.onload=res; s.onerror=()=>rej(new Error('AI 程式載入失敗')); document.head.appendChild(s); });
     }
     ort.env.wasm.wasmPaths=LENS_BASE+'vendor/ort/'; ort.env.wasm.numThreads=1; ort.env.logLevel='error';
-    if(big) _lensStatus('下載 AI 模型…（第一次才要，約 27MB）');
+    if(big) _lensStatus('下載 AI 模型…（第一次才要，照片不會上傳）');
     const buf=new Uint8Array(await (await fetch(model)).arrayBuffer());
     if(big) _lensStatus('啟動 AI…');
     return ort.InferenceSession.create(buf,{executionProviders:['wasm'],logSeverityLevel:3});

@@ -60,6 +60,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       },
       snap() { return { w: cv.width, h: cv.height, d: new Uint8ClampedArray(ctx.getImageData(0, 0, cv.width, cv.height).data) }; },
       exp() { const c = renderFullCanvas(cur(), currentIdx + 1); return { w: c.width, h: c.height, d: new Uint8ClampedArray(c.getContext('2d').getImageData(0, 0, c.width, c.height).data) }; },
+      /* 明顯變了（RGB 差加起來 >40）的像素佔多少：灰塵這種點點效果，平均差很小但點點很清楚 */
+      changed(a, b) { let n = 0; for (let i = 0; i < a.d.length; i += 4) if (Math.abs(a.d[i] - b.d[i]) + Math.abs(a.d[i + 1] - b.d[i + 1]) + Math.abs(a.d[i + 2] - b.d[i + 2]) > 40) n++; return n / (a.d.length / 4); },
       diff(a, b) { if (a.w !== b.w || a.h !== b.h) return 999; let s = 0; for (let i = 0; i < a.d.length; i += 4) s += Math.abs(a.d[i] - b.d[i]) + Math.abs(a.d[i + 1] - b.d[i + 1]) + Math.abs(a.d[i + 2] - b.d[i + 2]); return s / (a.d.length / 4 * 3); },
       /* 在刻度尺上慢慢撥（不甩） */
       async swipe(ruler, dx) {
@@ -93,11 +95,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
           if (prev < 0.15) {
             const s0 = this.snap(); far = dx < 0 ? mx : mn;
             it.input.value = far; it.input.dispatchEvent(new Event('input', { bubbles: true })); it.input.dispatchEvent(new Event('change', { bubbles: true }));
-            await this.settle(); strong = this.diff(s0, this.snap());
+            await this.settle(); const s1 = this.snap(); strong = this.diff(s0, s1); var strongPix = this.changed(s0, s1);
             it.input.value = v2; it.input.dispatchEvent(new Event('input', { bubbles: true })); it.input.dispatchEvent(new Event('change', { bubbles: true }));
             await this.settle();
           }
-          out.push({ tag, name: it.name, v0, v1, v2, shown, prev, exp: withExport ? this.diff(ea, eb) : null, back: this.diff(a, c), strong, far });
+          out.push({ tag, name: it.name, v0, v1, v2, shown, prev, exp: withExport ? this.diff(ea, eb) : null, back: this.diff(a, c), strong, far, strongPix: strong == null ? null : strongPix });
           await new Promise(r => setTimeout(r, 420));
         }
         return out;
@@ -105,16 +107,18 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     };
   });
   await settle();
+  /* 灰塵/漏光的位置跟著照片的亂數種子走：固定下來，「拉到最大差多少」才不會每次跑都不一樣 */
+  await page.evaluate(() => photos.forEach(p => p.seed = 1)); await settle();
   const info = await page.evaluate(() => ({ films: allFilms().length, luts: LUTS.length, gpu: GPU.ok, cv: [cv.width, cv.height] }));
   console.log(`濾鏡 ${info.films} 支（LUT ${info.luts}）· GPU ${info.gpu} · 預覽 ${info.cv}`);
 
   const report = (list, opts = {}) => {
     for (const r of list) {
-      const big = r.strong != null && r.strong > 0.15;
+      const big = r.strong != null && (r.strong > 0.15 || r.strongPix > 0.002);
       const valOK = r.v1 !== r.v0, prevOK = r.prev > 0.15 || big, expOK = r.exp == null || r.exp > 0.15 || big, backOK = (r.v2 === r.v0 && r.back < 0.6) || (opts.resetTo0 && r.v2 === 0);
       const good = valOK && prevOK && expOK && backOK;
       const note = opts.expectNone && opts.expectNone(r) ? '（預期不變）' : '';
-      const line = `${r.tag}｜${r.name}：${r.v0}→${r.v1}（圈內 ${r.shown}）預覽差 ${r.prev.toFixed(2)}` + (r.exp != null ? `、輸出差 ${r.exp.toFixed(2)}` : '') + `｜歸零→${r.v2} 回原樣差 ${r.back.toFixed(2)}` + (r.strong != null ? `｜拉到 ${r.far} 時差 ${r.strong.toFixed(2)}` : '');
+      const line = `${r.tag}｜${r.name}：${r.v0}→${r.v1}（圈內 ${r.shown}）預覽差 ${r.prev.toFixed(2)}` + (r.exp != null ? `、輸出差 ${r.exp.toFixed(2)}` : '') + `｜歸零→${r.v2} 回原樣差 ${r.back.toFixed(2)}` + (r.strong != null ? `｜拉到 ${r.far} 時差 ${r.strong.toFixed(2)}（明顯變的像素 ${(r.strongPix * 100).toFixed(2)}%）` : '');
       rows.push({ ...r, good });
       if (note) console.log('・ ' + line + note); else ok(good, line);
     }

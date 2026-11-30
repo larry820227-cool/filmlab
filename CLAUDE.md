@@ -33,6 +33,7 @@ https://larry820227-cool.github.io/filmlab/
 4. 只動介面的修改，只改那一版的 index.html；兩版邏輯本來就不同，不要硬抽共用介面
 
 ## 版本
+- v7.1（2026-11-30）：**手機版照片變大、工具區變矮**：index.html 最後一段 `v7.1 版面` CSS 蓋過舊規則。上方按鈕列 `--top-h`（照片不再被按鈕蓋住）、分頁列 `--tab-h`（Home 條上方少留 12px）、工具區內距/轉盤圓圈 36px/刻度尺 32px/縮圖 38×28 都縮小；鏡頭分頁拿掉標題列和三行說明（說明併進提示文字）。iPhone 14 尺寸鏡頭分頁的直式照片高 339→504px。mobile_feature_test 固定照片亂數種子，「拉到最大」另外看明顯變了的像素比例（灰塵是點點，平均差本來就小）
 - v7.0（2026-11-30）：**鏡頭分頁：模擬 FUJINON XF35mm F1.4 R 大光圈景深**（`lens.js`＋`lens-worker.js`，手機、電腦版共用；手機版新增第 8 個分頁「◎ 鏡頭」，電腦版在構圖下面）
   - AI：Depth Anything V2 Small（int8，27MB，`models/`）判斷遠近＋UltraFace RFB-640（1.5MB）找人臉；onnxruntime-web 1.20.1 wasm 版放在 `vendor/ort/`（GitHub Pages 沒有 COOP/COEP → 單執行緒）。在 worker 跑，失敗才改主執行緒。一張照片算一次 → `photo.depth`（灰階 canvas，原圖方向）、`photo.faces`、`photo.lensCal`
   - SW：`/models/`、`/vendor/` 用到才下載，存在獨立快取 `filmlab-ai-v1`（不跟版本號，發新版不重抓）

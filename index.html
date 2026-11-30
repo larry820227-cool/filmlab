@@ -13,7 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
 <script src="jszip.min.js"></script>
 <script src="engine.js?v=68"></script>
-<script src="lens.js?v=1"></script>
+<script src="lens.js?v=2"></script>
 <style>
   :root{
     --body:#faf3e6; --panel:#fffaf0; --panel-2:#f1e5cf; --line:#dcc9a8;
@@ -501,13 +501,45 @@
       background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;border-top:none;text-align:center}
     #stripTools{display:none!important}
   }
+  /* ══ v7.1 版面：照片更大，工具區更緊湊 ══
+     上：狀態列 --top-h（照片不再被按鈕蓋住）；下：分頁列 --tab-h（Home 條上方留少一點）
+     照片區＝整個畫面扣掉上面、分頁列、工具區（--sheet-h）、縮圖列（--strip-h） */
+  :root{--top-h:44px;--tab-h:calc(50px + max(4px, env(safe-area-inset-bottom,0px) - 12px))}
+  @media all{
+    body{height:100vh;height:100dvh}
+    .active-tag-bar{padding:calc(5px + env(safe-area-inset-top,0px)) 10px 5px;background:var(--body)}
+    .active-tag-bar .tag-name{padding:6px 13px;font-size:12px}
+    .active-tag-bar .top-actions button{width:34px;height:34px;font-size:14px}
+    .stage{top:calc(var(--top-h) + env(safe-area-inset-top,0px));padding:2px 6px 4px;
+      bottom:calc(var(--tab-h) + var(--sheet-h,0px) + var(--strip-h,0px))}
+    canvas#cv{max-height:calc(100vh - var(--top-h) - env(safe-area-inset-top,0px) - var(--tab-h) - var(--sheet-h,0px) - var(--strip-h,0px) - 6px);
+      max-height:calc(100dvh - var(--top-h) - env(safe-area-inset-top,0px) - var(--tab-h) - var(--sheet-h,0px) - var(--strip-h,0px) - 6px)}
+    .mobile-tabbar{box-sizing:border-box;height:var(--tab-h);align-items:flex-start;
+      padding:3px 2px max(4px, calc(env(safe-area-inset-bottom,0px) - 12px))}
+    .mobile-tabbar button{padding:4px 0;gap:2px;font-size:10.5px}
+    .mobile-tabbar .ic{font-size:19px}
+    .filmstrip{bottom:var(--tab-h);padding:3px 8px}
+    body.sheet-open .filmstrip{bottom:calc(var(--tab-h) + var(--sheet-h,0px))}
+    .thumb,.thumb-add{width:38px;height:28px}
+    .panel{bottom:var(--tab-h);padding:4px 14px 6px;max-height:min(38vh,320px);border-radius:16px 16px 0 0}
+    .panel::before{width:34px;height:4px;margin:0 auto 6px}
+    .tab-panel.active{gap:8px}
+    .dial-ring{width:36px;height:36px}
+    .dial-ring b{font-size:10.5px}
+    .dial-chip{gap:2px;padding:1px 0}
+    .dial-label{margin-top:0}
+    .dial-ruler{height:32px}
+    .lens-row{margin-top:2px}
+    #lensAF{flex:0 0 auto;white-space:nowrap;padding:7px 12px;font-size:12.5px}
+    .lens-hint{font-size:11.5px}
+  }
 </style>
 </head>
 <body>
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v7.0</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v7.1</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY</div>
 </header>
 
@@ -572,16 +604,14 @@
       <div class="note">構圖屬於單張照片，不會被「套用到其他照片」複製。</div>
     </div>
     </div><div class="tab-panel" data-tab="lens">
-    <div class="lens-head"><b>FUJINON XF35mm F1.4 R</b><span>模擬鏡頭</span></div>
     <div id="lensDialBox">
       <input type="range" id="lensAp" min="0" max="8" step="1" value="0" hidden>
       <input type="range" id="lensDist" min="0" max="17" step="1" value="0" hidden>
     </div>
     <div class="lens-row">
-      <span class="lens-hint" id="lensHint">轉「光圈」開始（f/1.4 背景最糊）</span>
+      <span class="lens-hint" id="lensHint">XF35mm F1.4 R · 轉「光圈」開始，點照片可對焦</span>
       <button class="btn btn-ghost btn-mini" id="lensAF" type="button">◎ 自動對焦</button>
     </div>
-    <div class="note lens-note">點照片＝對焦在那裡 · 距離「自動」會用臉的大小推算你離主角多遠（團體照比較遠，背景只會微糊；想要更糊就把距離調近）· 第一次使用要下載 AI 模型（約 27MB），照片不會上傳</div>
     </div><div class="tab-panel" data-tab="adjust">
     <div id="mAdjust" class="m-only">
       <div class="m-chips" id="mChips"></div>
@@ -799,7 +829,7 @@
 
 <script>
 /* ════════════════════════════════════════
-   FILM LAB v7.0 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
+   FILM LAB v7.1 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
    新增：日期戳章(7段顯示) / 漏光(種子隨機) /
    底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
 ════════════════════════════════════════ */
@@ -2543,11 +2573,11 @@ if(window.ResizeObserver) new ResizeObserver(()=>layoutStage()).observe(document
   function sync(){
     const p=cur(), L=curLens(), on=lensActive(curSettings());
     if(tb) tb.classList.toggle('mod',on);
-    if(!p||!on){ hint.textContent='轉「光圈」開始（f/1.4 背景最糊）'; return; }
+    if(!p||!on){ hint.textContent='XF35mm F1.4 R · 轉「光圈」開始，點照片可對焦'; return; }
     if(!p.depth){ hint.textContent=LENS.status||'AI 準備中…'; return; }
     const d=lensDistNow(p);
     const who=L.fx!=null?'對焦在你點的位置':(LENS.focusFaces&&LENS.focusFaces.length?'對焦在臉上':'對焦在畫面中央');
-    hint.textContent=who+' · '+(L.dist?'距離 ':'距離約 ')+(d<1?d.toFixed(2):d.toFixed(1))+'m';
+    hint.textContent=who+' · '+(L.dist?'距離 ':'距離約 ')+(d<1?d.toFixed(2):d.toFixed(1))+'m'+(!L.dist&&d>=4?'（遠，背景微糊；距離調近更糊）':'');
   }
   function showMark(){
     const p=cur();
