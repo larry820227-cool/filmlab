@@ -229,6 +229,39 @@ function _guided(I,P,w,h,r,eps){
   for(let i=0;i<n;i++) q[i]=Math.min(1,Math.max(0,mA[i]*I[i]+mB[i]));
   return q;
 }
+/* 遠近圖的邊緣貼齊照片真正的邊（加權中位數）：
+   AI 遠近圖在人和背景交界是一段「漸層」→ 頭髮、肩膀邊緣會變半糊。
+   只在遠近有落差的地方做：看周圍 13×13 的點，顏色跟自己越像的權重越大，取遠近值的「中位數」
+   → 交界變成乾淨的一刀，切在照片顏色真正變化的地方（不會有半糊的中間值） */
+const _WMF_C=(()=>{ const t=new Float32Array(12289); for(let i=0;i<t.length;i++) t[i]=Math.exp(-(i*16)/(2*20*20)); return t; })();
+function _lensSnap(rgb,P,w,h,iters){
+  const R=6, NB=64, hist=new Float32Array(NB), hsum=new Float32Array(NB);
+  const sp=new Float32Array((2*R+1)*(2*R+1));
+  for(let dy=-R;dy<=R;dy++) for(let dx=-R;dx<=R;dx++) sp[(dy+R)*(2*R+1)+dx+R]=Math.exp(-(dx*dx+dy*dy)/(2*4*4));
+  let cur=P;
+  for(let it=0;it<iters;it++){
+    /* 落差帶：附近 ±R 內遠近差 >0.025 的點 */
+    const mx=new Float32Array(w*h), mn=new Float32Array(w*h);
+    { const tx=new Float32Array(w*h), tn=new Float32Array(w*h);
+      for(let y=0;y<h;y++) for(let x=0;x<w;x++){ let a=-1,b=2; for(let k=Math.max(0,x-R);k<=Math.min(w-1,x+R);k++){ const v=cur[y*w+k]; if(v>a)a=v; if(v<b)b=v; } tx[y*w+x]=a; tn[y*w+x]=b; }
+      for(let y=0;y<h;y++) for(let x=0;x<w;x++){ let a=-1,b=2; for(let k=Math.max(0,y-R);k<=Math.min(h-1,y+R);k++){ const i=k*w+x; if(tx[i]>a)a=tx[i]; if(tn[i]<b)b=tn[i]; } mx[y*w+x]=a; mn[y*w+x]=b; } }
+    const out=Float32Array.from(cur);
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+      const i=y*w+x; if(mx[i]-mn[i]<0.025) continue;
+      hist.fill(0); hsum.fill(0); let tot=0;
+      const r0=rgb[i*4], g0=rgb[i*4+1], b0=rgb[i*4+2];
+      for(let dy=-R;dy<=R;dy++){ const yy=y+dy; if(yy<0||yy>=h) continue;
+        for(let dx=-R;dx<=R;dx++){ const xx=x+dx; if(xx<0||xx>=w) continue;
+          const j=yy*w+xx, dr=rgb[j*4]-r0, dg=rgb[j*4+1]-g0, db=rgb[j*4+2]-b0;
+          const wt=_WMF_C[Math.min(12288,(dr*dr+dg*dg+db*db)>>4)]*sp[(dy+R)*(2*R+1)+dx+R];
+          const v=cur[j], bn=Math.min(NB-1,(v*NB)|0); hist[bn]+=wt; hsum[bn]+=wt*v; tot+=wt; } }
+      let acc=0, half=tot/2;
+      for(let k=0;k<NB;k++){ acc+=hist[k]; if(acc>=half){ out[i]=hist[k]>0?hsum[k]/hist[k]:cur[i]; break; } }
+    }
+    cur=out;
+  }
+  return cur;
+}
 function _lensBase(photo){
   const key=JSON.stringify(photo.settings.crop);
   if(photo._lb && photo._lb.key===key && photo._lb.depth===photo.depth) return photo._lb;
@@ -238,7 +271,9 @@ function _lensBase(photo){
   const dd=dep.getContext('2d').getImageData(0,0,w,h).data;
   const I=new Float32Array(w*h), P=new Float32Array(w*h);
   for(let i=0;i<w*h;i++){ I[i]=(0.299*rgb[i*4]+0.587*rgb[i*4+1]+0.114*rgb[i*4+2])/255; P[i]=dd[i*4]/255; }
-  const disp=_guided(I,P,w,h,Math.max(2,Math.round(Math.max(w,h)/160)),0.0015);
+  /* 先讓邊緣貼齊照片（加權中位數），再用很小的導向濾波去掉鋸齒 */
+  const snapped=_lensSnap(rgb,P,w,h,2);
+  const disp=_guided(I,snapped,w,h,1,0.0004);
   /* 線性光＋亮處還原（在 2 倍解析度做完再平均下來：小燈泡才不會先被縮小平均掉） */
   const big=prepareSource(photo,LENS_RES*2), bw=big.width, bh=big.height, bd=big.getContext('2d').getImageData(0,0,bw,bh).data;
   const lin=new Float32Array(w*h*3), cnt=new Float32Array(w*h);
@@ -329,7 +364,7 @@ void main(){
   float w0=1.0/max(3.14159*a0*a0,1.0);
   vec3 acc=cen*w0, ws=vec3(w0);
   float rot=fract(sin(dot(floor(p),vec2(12.9898,78.233)))*43758.5453)*6.2831853;
-  for(int i=0;i<400;i++){
+  for(int i=0;i<600;i++){
     if(float(i)>=nS) break;
     float fi=float(i)+0.5;
     float r=rmax*sqrt(fi/nS);
@@ -428,15 +463,21 @@ function _lensUp(c,w,h){
   const x=o.getContext('2d',{willReadFrequently:true}); x.imageSmoothingEnabled=true; x.imageSmoothingQuality='high';
   x.drawImage(c,0,0,w,h); return x.getImageData(0,0,w,h).data;
 }
-/* 大光斑裡的取樣雜點抹平：只在模糊很大的地方（≥6px）做 3×3 平均，清楚/微糊的地方不動 */
+/* 大光斑裡的取樣雜點抹平：只在模糊大的地方做，清楚/微糊的地方不動
+   3 次 3×3 平均（≈ 半徑 2 的柔化，比光斑小很多，看不出變糊），只跟「模糊程度差不多」的鄰居平均（差多少算差不多跟著模糊大小放寬）→ 不會把清楚的邊抹掉
+   不做的話，存成大圖時糊掉的物體邊緣會有一顆一顆的鋸齒 */
 function _lensDenoise(d,lc,w,h){
-  const src=new Uint8ClampedArray(d);
-  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
-    const i=y*w+x, k=Math.min(1,Math.max(0,(Math.abs(lc[i])-2)/4)); if(!k) continue;
-    for(let c=0;c<3;c++){ let s=0,n=0;
+  for(let pass=0;pass<3;pass++){
+    const src=new Uint8ClampedArray(d);
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+      const i=y*w+x, a0=Math.abs(lc[i]), k=Math.min(1,Math.max(0,(a0-1.5)/2.5)); if(!k) continue;
+      let r=0,g=0,b=0,n=0;
       for(let dy=-1;dy<=1;dy++){ const yy=y+dy; if(yy<0||yy>=h) continue;
-        for(let dx=-1;dx<=1;dx++){ const xx=x+dx; if(xx<0||xx>=w) continue; s+=src[(yy*w+xx)*4+c]; n++; } }
-      d[i*4+c]=src[i*4+c]+(s/n-src[i*4+c])*k; }
+        for(let dx=-1;dx<=1;dx++){ const xx=x+dx; if(xx<0||xx>=w) continue;
+          const j=yy*w+xx, dd=(Math.abs(lc[j])-a0)/(0.3*a0+0.5), wt=1/(1+dd*dd);
+          r+=src[j*4]*wt; g+=src[j*4+1]*wt; b+=src[j*4+2]*wt; n+=wt; } }
+      d[i*4]=src[i*4]+(r/n-src[i*4])*k; d[i*4+1]=src[i*4+1]+(g/n-src[i*4+1])*k; d[i*4+2]=src[i*4+2]+(b/n-src[i*4+2])*k;
+    }
   }
 }
 function _lensBokeh(photo,fast){
@@ -458,13 +499,22 @@ function _lensBokeh(photo,fast){
   const sc=Math.min(1,(fast?LENS_LAYER_R_FAST:LENS_LAYER_R)/Math.max(1,amax));
   const lw=Math.max(8,Math.round(w*sc)), lh=Math.max(8,Math.round(h*sc)), kx=w/lw, ky=h/lh;
   const lc=new Float32Array(lw*lh); let lmax=0;
-  /* 線性光平均到散景層解析度（能量守恆，小亮點不會不見） */
+  for(let y=0;y<lh;y++) for(let x=0;x<lw;x++){
+    const v=coc[Math.min(h-1,Math.floor((y+0.5)*ky))*w+Math.min(w-1,Math.floor((x+0.5)*kx))]*sc;
+    lc[y*lw+x]=v; if(Math.abs(v)>lmax) lmax=Math.abs(v);
+  }
+  /* 線性光平均到散景層解析度（能量守恆，小亮點不會不見）
+     只平均「跟這格同一個遠近」的點：人和背景交界那格，背景格不會混進頭髮/衣服的顏色 → 頭的外圍不會有一圈暗暈 */
   let lf=new Float32Array(lw*lh*3);
-  { const cn=new Float32Array(lw*lh);
+  { const cn=new Float32Array(lw*lh), a3=new Float32Array(lw*lh*3), an=new Float32Array(lw*lh);
     for(let y=0;y<h;y++){ const ty=Math.min(lh-1,Math.floor(y*lh/h));
       for(let x=0;x<w;x++){ const tx=Math.min(lw-1,Math.floor(x*lw/w)), i=y*w+x, t=ty*lw+tx;
-        lf[t*3]+=lb.lin[i*3]; lf[t*3+1]+=lb.lin[i*3+1]; lf[t*3+2]+=lb.lin[i*3+2]; cn[t]++; } }
-    for(let i=0;i<lw*lh;i++){ const c=cn[i]||1; lf[i*3]/=c; lf[i*3+1]/=c; lf[i*3+2]/=c; } }
+        const dc=coc[i]*sc-lc[t], wt=1/(1+dc*dc);
+        lf[t*3]+=lb.lin[i*3]*wt; lf[t*3+1]+=lb.lin[i*3+1]*wt; lf[t*3+2]+=lb.lin[i*3+2]*wt; cn[t]+=wt;
+        a3[t*3]+=lb.lin[i*3]; a3[t*3+1]+=lb.lin[i*3+1]; a3[t*3+2]+=lb.lin[i*3+2]; an[t]++; } }
+    for(let i=0;i<lw*lh;i++){
+      if(cn[i]>0.05*an[i]){ const c=cn[i]; lf[i*3]/=c; lf[i*3+1]/=c; lf[i*3+2]/=c; }
+      else { const c=an[i]||1; lf[i*3]=a3[i*3]/c; lf[i*3+1]=a3[i*3+1]/c; lf[i*3+2]=a3[i*3+2]/c; } } }
   /* 模糊大時先稍微柔一下（1-2-1）：小亮點的能量攤開，取樣才不會漏 → 光斑不會有顆粒 */
   if(amax*sc>=4){
     const t=new Float32Array(lf.length);
@@ -472,10 +522,6 @@ function _lensBokeh(photo,fast){
       t[(y*lw+x)*3+k]=(lf[(y*lw+a)*3+k]+2*lf[(y*lw+x)*3+k]+lf[(y*lw+b)*3+k])/4; }
     for(let y=0;y<lh;y++) for(let x=0;x<lw;x++) for(let k=0;k<3;k++){ const a=Math.max(0,y-1), b=Math.min(lh-1,y+1);
       lf[(y*lw+x)*3+k]=(t[(a*lw+x)*3+k]+2*t[(y*lw+x)*3+k]+t[(b*lw+x)*3+k])/4; }
-  }
-  for(let y=0;y<lh;y++) for(let x=0;x<lw;x++){
-    const v=coc[Math.min(h-1,Math.floor((y+0.5)*ky))*w+Math.min(w-1,Math.floor((x+0.5)*kx))]*sc;
-    lc[y*lw+x]=v; if(Math.abs(v)>lmax) lmax=Math.abs(v);
   }
   const rmax=Math.max(1,lmax*1.06+1);
   let px=null;
@@ -494,7 +540,7 @@ function _lensBokeh(photo,fast){
       for(let i=0;i<lw*lh;i++){ const v=Math.round((lc[i]/64/2+0.5)*65535); enc[i*4]=v>>8; enc[i*4+1]=v&255; enc[i*4+3]=255; }
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,G.tCoc);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,lw,lh,0,gl.RGBA,gl.UNSIGNED_BYTE,enc);
-      const nS=Math.round(Math.min(400,Math.max(24,Math.PI*rmax*rmax/1.8)));
+      const nS=Math.round(Math.min(600,Math.max(24,Math.PI*rmax*rmax/1.2)));
       const u=G.u;
       gl.uniform1i(u.colH,0); gl.uniform1i(u.colL,2); gl.uniform1i(u.coc,1); gl.uniform2f(u.res,lw,lh);
       gl.uniform1f(u.rmax,rmax); gl.uniform1f(u.nS,nS); gl.uniform1f(u.blade,T.blade); gl.uniform1f(u.cat,T.cat);
@@ -515,6 +561,14 @@ function _lensBokeh(photo,fast){
     c3.getContext('2d').putImageData(new ImageData(lo,lw,lh),0,0);
     px=_lensUp(c3,w,h);
   }
+  /* 放大前先柔一點點（1-2-1，約 0.7px）：散景層是 800px，存成 4000px 大圖要放大 5 倍，
+     不柔的話糊掉的地方會有一格一格的鋸齒；只在模糊 ≥1px 的地方做（比模糊本身小，看不出變更糊），清楚的地方不動 */
+  { const t=new Float32Array(w*h*3), q=new Uint8ClampedArray(px);
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const a=Math.max(0,x-1), b=Math.min(w-1,x+1), o=y*w;
+      for(let k=0;k<3;k++) t[(o+x)*3+k]=(q[(o+a)*4+k]+2*q[(o+x)*4+k]+q[(o+b)*4+k])/4; }
+    for(let y=0;y<h;y++){ const a=Math.max(0,y-1)*w, b=Math.min(h-1,y+1)*w, o=y*w;
+      for(let x=0;x<w;x++){ const i=o+x, m=Math.min(1,Math.max(0,(Math.abs(coc[i])-0.8)/1.2)); if(!m) continue;
+        for(let k=0;k<3;k++){ const v=(t[(a+x)*3+k]+2*t[i*3+k]+t[(b+x)*3+k])/4; px[i*4+k]=q[i*4+k]+(v-q[i*4+k])*m; } } } }
   /* 全開柔光用的模糊層（亮處往外微微發光） */
   let glow=null;
   if(T.glow>0){
