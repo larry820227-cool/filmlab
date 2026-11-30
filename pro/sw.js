@@ -1,8 +1,9 @@
 /* 電腦版 /filmlab/pro/ 的 Service Worker（scope 只有 /pro/，手機版不受影響）
    之後 RAW（libraw-wasm）需要的 COOP/COEP 標頭會加在這裡
    ⚠ 每次發版 CACHE 加一；engine.js 改了，ASSETS 裡的 ?v= 也要跟 index.html 一致 */
-const CACHE='filmlab-pro-v67';
-const ASSETS=['./','./index.html','./manifest.json','../engine.js?v=67','../jszip.min.js','../icon-192.png','../icon-512.png'];
+const CACHE='filmlab-pro-v68';
+const ASSETS=['./','./index.html','./manifest.json','../engine.js?v=68','../lens.js?v=1','../lens-worker.js?v=1','../jszip.min.js','../icon-192.png','../icon-512.png'];
+const AI_CACHE='filmlab-ai-v1';   /* 不跟版本號，舊版清快取時不會刪到 */
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));
 });
@@ -27,6 +28,11 @@ self.addEventListener('fetch',e=>{
         return res;
       }).catch(()=>caches.match('./index.html'))
     );
+    return;
+  }
+  /* v7.0 AI 模型與執行環境（幾十 MB）：用到才下載，存在獨立的快取，發新版也不用重抓 */
+  if(/\/(models|vendor)\//.test(url.pathname)){
+    e.respondWith(caches.open(AI_CACHE).then(c=>c.match(req).then(r=>r||fetch(req).then(res=>{ if(res.ok) c.put(req,res.clone()); return res; }))));
     return;
   }
   e.respondWith(caches.match(req).then(r=>r||fetch(req)));

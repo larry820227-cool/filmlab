@@ -1,0 +1,597 @@
+/* ════════════════════════════════════════
+   FILM LAB v7.0 鏡頭：模擬 FUJINON XF35mm F1.4 R 的大光圈景深（手機版、電腦版共用）
+   settings.lens = {f, dist, fx, fy}
+     f    ：光圈（0＝關閉，1.4～16）
+     dist ：對焦距離（公尺；null＝自動，用臉的大小推算）——跟真的鏡頭一樣，越近背景越糊
+     fx,fy：對焦點（相對裁切後照片 0～1；null＝自動找主體）
+   流程：
+   1. AI 判斷遠近（Depth Anything V2 Small，在背景 worker 跑，一張照片只算一次 → photo.depth）
+   2. 景深圖照裁切/旋轉對齊，用照片當導引把邊緣貼齊（guided filter）
+   3. 依真實光學算每一點的模糊圈大小：35mm 焦距、APS-C 片幅（對角 28.2mm）
+        模糊圈 = f²/(N·(s−f)) × |1 − (視差+β)/(對焦點視差+β)|
+        （β 用人臉大小校正：多張不同遠近的臉 → 求得出來；不然最遠處當無限遠，β=0）
+   4. 散景層（固定 LENS_RES 解析度）：
+        - 光圈形狀：f/1.4 全開正圓；收光圈後 7 片圓角葉片 → 圓角七邊形
+        - 貓眼：畫面邊緣的光斑被鏡筒切成橄欖形（全開最明顯，f/2.8 後幾乎消失）
+        - 縱向色差：焦點後方的光斑外緣偏綠、前方偏洋紅（全開才有）
+        - 亮點在線性光下擴散，光斑才會亮、圓
+        - 前景擋住背景（清楚的主體不會被背景蓋到）
+   5. 合成到目標尺寸：清楚的地方用原圖、模糊的地方用散景層；再加全開時的柔光（球面像差）與暗角
+   散景層與目標尺寸無關 → 預覽和下載用同一層，兩邊結果一致
+   這一步在底片濾鏡之前做（光學 → 底片），之後的顏色/顆粒照舊
+════════════════════════════════════════ */
+const LENS_BASE=(()=>{ try{ return new URL('.',document.currentScript.src).href; }catch(e){ return new URL('./',location.href).href; } })();
+const LENS_MODEL=LENS_BASE+'models/depth-anything-v2-small-q8.onnx';
+const LENS_FACE_MODEL=LENS_BASE+'models/ultraface-rfb-640.onnx';
+const LENS_STOPS=[0,1.4,2,2.8,4,5.6,8,11,16];
+const LENS_DISTS=[0.3,0.35,0.4,0.5,0.6,0.7,0.8,1,1.2,1.5,2,2.5,3,4,5,7,10];
+const LENS_RES=800;          /* 景深圖/散景層的長邊 */
+const LENS_RMAX=28;          /* 散景層上最大模糊半徑（px） */
+const LENS_F=35, LENS_DIAG=28.2;
+function defaultLens(){ return {f:0, dist:null, fx:null, fy:null}; }   /* dist:null＝自動（用人臉推算） */
+function lensActive(st){ return !!(st && st.lens && st.lens.f>0); }
+const LENS={ status:'', worker:null, jobs:new Map(), jobId:0, gl:null, glTried:false };
+
+/* ── 光圈對應的鏡頭特性（依 XF35mm F1.4 R 的實拍特性調）── */
+function lensTraits(N){
+  const t=(a,b,c,d,e)=>N<=1.4?a:N<=2?b:N<=2.8?c:N<=4?d:e;
+  return {
+    blade: t(0,0.3,0.6,0.8,0.9),        /* 0＝正圓，1＝七邊形 */
+    cat:   t(0.55,0.32,0.12,0.03,0),    /* 貓眼 */
+    ca:    t(0.05,0.03,0.012,0,0),      /* 縱向色差 */
+    rim:   t(0.18,0.15,0.12,0.1,0.08),  /* 光斑邊緣稍亮 */
+    glow:  t(0.22,0.09,0.03,0,0),       /* 全開柔光（球面像差） */
+    vig:   t(0.8,0.45,0.25,0.15,0.1),   /* 角落暗幾格（EV） */
+  };
+}
+
+/* ═══ 1. AI 景深 ═══ */
+function _lensStatus(s){ LENS.status=s; if(FL_HOOKS.lensStatus) FL_HOOKS.lensStatus(s); }
+function _lensOnMsg(m){
+  if(m.type==='progress'){
+    if(m.phase==='download') _lensStatus(m.total?`下載 AI 模型 ${Math.round(m.loaded/m.total*100)}%（第一次才要，約 27MB）`:'下載 AI 模型…（第一次才要，約 27MB）');
+    else if(m.phase==='init') _lensStatus('啟動 AI…');
+    else if(m.phase==='infer') _lensStatus('AI 正在判斷遠近…');
+    return;
+  }
+  const j=LENS.jobs.get(m.id); if(!j) return;
+  LENS.jobs.delete(m.id);
+  if(m.ok){ j.res(m); return; }
+  /* worker 裡跑不起來（例如舊版 Safari 的 worker 不支援動態載入）→ 之後都改在主執行緒跑 */
+  console.warn('鏡頭 worker 執行失敗，改在主執行緒跑：',m.error);
+  if(LENS.worker){ LENS.worker.terminate(); LENS.worker=false; }
+  const js=[j,...LENS.jobs.values()]; LENS.jobs.clear();
+  js.forEach(q=>_lensRunMain(q.model,q.input,q.dims,q.big).then(q.res,q.rej));
+}
+/* 主執行緒備案（worker 開不起來時） */
+const _lensMainSess={};
+async function _lensRunMain(model,input,dims,big){
+  if(!_lensMainSess[model]) _lensMainSess[model]=(async()=>{
+    if(typeof ort==='undefined'){
+      await new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=LENS_BASE+'vendor/ort/ort.wasm.min.js'; s.onload=res; s.onerror=()=>rej(new Error('AI 程式載入失敗')); document.head.appendChild(s); });
+    }
+    ort.env.wasm.wasmPaths=LENS_BASE+'vendor/ort/'; ort.env.wasm.numThreads=1; ort.env.logLevel='error';
+    if(big) _lensStatus('下載 AI 模型…（第一次才要，約 27MB）');
+    const buf=new Uint8Array(await (await fetch(model)).arrayBuffer());
+    if(big) _lensStatus('啟動 AI…');
+    return ort.InferenceSession.create(buf,{executionProviders:['wasm'],logSeverityLevel:3});
+  })();
+  _lensMainSess[model].catch(()=>{ delete _lensMainSess[model]; });
+  const s=await _lensMainSess[model];
+  if(big) _lensStatus('AI 正在判斷遠近…');
+  const out=await s.run({[s.inputNames[0]]:new ort.Tensor('float32',input,dims)});
+  return {outs:s.outputNames.map(n=>({data:new Float32Array(out[n].data),dims:out[n].dims}))};
+}
+function _lensRun(model,input,dims,big){
+  if(LENS.worker===false) return _lensRunMain(model,input,dims,big);
+  try{
+    if(!LENS.worker){
+      LENS.worker=new Worker(LENS_BASE+'lens-worker.js?v=1');
+      LENS.worker.onmessage=e=>_lensOnMsg(e.data);
+      LENS.worker.onerror=e=>{ e.preventDefault&&e.preventDefault(); console.warn('鏡頭 worker 失敗，改在主執行緒跑',e.message);
+        LENS.worker.terminate(); LENS.worker=false;
+        const js=[...LENS.jobs.values()]; LENS.jobs.clear();
+        js.forEach(j=>_lensRunMain(j.model,j.input,j.dims,j.big).then(j.res,j.rej)); };
+    }
+    const id=++LENS.jobId;
+    return new Promise((res,rej)=>{
+      LENS.jobs.set(id,{res,rej,model,input:input.slice(),dims,big});
+      LENS.worker.postMessage({id,base:LENS_BASE,model,input,dims,big},[input.buffer]);
+    });
+  }catch(err){ LENS.worker=false; return _lensRunMain(model,input,dims,big); }
+}
+function _lensPixels(img,w,h){
+  const c=document.createElement('canvas'); c.width=w; c.height=h;
+  const x=c.getContext('2d',{willReadFrequently:true}); x.imageSmoothingQuality='high'; x.drawImage(img,0,0,w,h);
+  return x.getImageData(0,0,w,h).data;
+}
+/* 人臉偵測（UltraFace RFB-640）：回傳 [{x0,y0,x1,y1,s}]（相對原圖 0～1） */
+async function _lensFaces(img){
+  const w=640, h=480, d=_lensPixels(img,w,h), n=w*h, f=new Float32Array(3*n);
+  for(let i=0;i<n;i++) for(let k=0;k<3;k++) f[k*n+i]=(d[i*4+k]-127)/128;
+  const r=await _lensRun(LENS_FACE_MODEL,f,[1,3,h,w],false);
+  const sc=r.outs.find(o=>o.dims[o.dims.length-1]===2).data, bx=r.outs.find(o=>o.dims[o.dims.length-1]===4).data;
+  const cand=[];
+  for(let i=0;i<sc.length/2;i++){ const s=sc[i*2+1]; if(s>0.7) cand.push({s,x0:bx[i*4],y0:bx[i*4+1],x1:bx[i*4+2],y1:bx[i*4+3]}); }
+  cand.sort((a,b)=>b.s-a.s);
+  const iou=(a,b)=>{ const ix=Math.max(0,Math.min(a.x1,b.x1)-Math.max(a.x0,b.x0)), iy=Math.max(0,Math.min(a.y1,b.y1)-Math.max(a.y0,b.y0));
+    const I=ix*iy; return I/((a.x1-a.x0)*(a.y1-a.y0)+(b.x1-b.x0)*(b.y1-b.y0)-I); };
+  const keep=[];
+  for(const c of cand){ if(keep.every(k=>iou(k,c)<0.3)) keep.push(c); if(keep.length>=60) break; }
+  return keep;
+}
+/* 用人臉校正距離：臉的實際高度差不多（約 22cm），臉框越小＝越遠。
+   AI 的視差只知道「相對遠近」（差一個比例和一個位移），用臉框高度 h（佔對角線比例）回推：
+     h ≈ c·(n+β)  → 任何一點的距離 s = LENS_FACE_F/(c·(n+β))
+   兩張以上不同遠近的臉 → 比例和位移都求得出來；只有一張臉 → 位移當 0（最遠處當無限遠） */
+const LENS_FACE_H=0.22, LENS_FACE_F=LENS_F*LENS_FACE_H*1000/LENS_DIAG;   /* s(mm)·h = 這個常數 */
+function _lensCalibrate(faces,dd,ow,oh,W,H){
+  const diag=Math.hypot(W,H), pts=[];
+  for(const f of faces){
+    const v=[], bx0=f.x0+(f.x1-f.x0)*0.3, bx1=f.x1-(f.x1-f.x0)*0.3, by0=f.y0+(f.y1-f.y0)*0.2, by1=f.y1-(f.y1-f.y0)*0.4;
+    for(let y=Math.floor(by0*oh);y<=Math.ceil(by1*oh);y++) for(let x=Math.floor(bx0*ow);x<=Math.ceil(bx1*ow);x++){
+      if(x>=0&&y>=0&&x<ow&&y<oh) v.push(dd[(y*ow+x)*4]/255); }
+    if(!v.length) continue;
+    v.sort((a,b)=>a-b);
+    const n=v[v.length>>1], h=(f.y1-f.y0)*H/diag;
+    if(n>0.02 && h>0.004) pts.push({n,h});
+  }
+  if(!pts.length) return {c:0,beta:0,n:0};
+  const med=a=>{ a.sort((x,y)=>x-y); return a[a.length>>1]; };
+  const ns=pts.map(p=>p.n), spread=Math.max(...ns)-Math.min(...ns);
+  if(pts.length>=3 && spread>=0.08){
+    const sl=[];
+    for(let i=0;i<pts.length;i++) for(let j=i+1;j<pts.length;j++){ const dn=pts[j].n-pts[i].n; if(Math.abs(dn)>0.04) sl.push((pts[j].h-pts[i].h)/dn); }
+    if(sl.length){
+      const c=med(sl), b=med(pts.map(p=>p.h-c*p.n)), beta=c>0?b/c:-1;
+      if(c>0 && beta>-0.02) return {c,beta:Math.min(10,Math.max(0,beta)),n:pts.length,fit:true};
+    }
+  }
+  return {c:med(pts.map(p=>p.h/p.n)),beta:0,n:pts.length,fit:false};
+}
+/* 自動距離（公尺）：有臉就用臉校正；沒有就當 2 公尺 */
+function lensAutoDist(photo,nf){
+  const cal=photo.lensCal;
+  if(!cal||!(cal.c>0)) return 2;
+  return Math.min(30,Math.max(0.3,LENS_FACE_F/(cal.c*(nf+cal.beta))/1000));
+}
+/* 目前實際用的對焦距離（介面顯示「自動 2.3m」用） */
+function lensDistNow(photo){
+  const L=photo.settings.lens;
+  if(L.dist) return L.dist;
+  if(!photo.depth) return null;
+  return lensAutoDist(photo,lensFocusDisp(photo));
+}
+/* 一張照片算一次：photo.depth＝canvas（灰階，越白越近，方向跟 photo.img 一樣）、photo.faces＝人臉框 */
+function ensureDepth(photo){
+  if(photo.depth) return Promise.resolve(photo.depth);
+  if(photo._depthP) return photo._depthP;
+  photo._depthP=(async()=>{
+    const img=photo.img, W=img.naturalWidth||img.width, H=img.naturalHeight||img.height;
+    const s=518/Math.max(W,H);
+    const w=Math.max(14,Math.round(W*s/14)*14), h=Math.max(14,Math.round(H*s/14)*14);
+    const d=_lensPixels(img,w,h), n=w*h, f=new Float32Array(3*n);
+    const M=[0.485,0.456,0.406], S=[0.229,0.224,0.225];
+    for(let i=0;i<n;i++) for(let k=0;k<3;k++) f[k*n+i]=(d[i*4+k]/255-M[k])/S[k];
+    const t0=performance.now();
+    const r=(await _lensRun(LENS_MODEL,f,[1,3,h,w],true)).outs[0];
+    const ow=r.dims[r.dims.length-1], oh=r.dims[r.dims.length-2];
+    /* 用 0.5%～99.5% 百分位正規化成 0～1（0＝最遠，當作無限遠） */
+    const srt=Float32Array.from(r.data).sort();
+    const lo=srt[Math.floor(srt.length*0.005)], hi=srt[Math.floor(srt.length*0.995)];
+    const dc=document.createElement('canvas'); dc.width=ow; dc.height=oh;
+    const dx=dc.getContext('2d'), id=dx.createImageData(ow,oh);
+    for(let i=0;i<ow*oh;i++){
+      const v=Math.round(Math.min(1,Math.max(0,(r.data[i]-lo)/(hi-lo||1)))*255);
+      id.data[i*4]=id.data[i*4+1]=id.data[i*4+2]=v; id.data[i*4+3]=255;
+    }
+    dx.putImageData(id,0,0);
+    _lensStatus('找人臉…');
+    let faces=[];
+    try{ faces=await _lensFaces(img); }catch(err){ console.warn('人臉偵測失敗（改用畫面中央對焦）',err); }
+    photo.faces=faces; photo.lensCal=_lensCalibrate(faces,id.data,ow,oh,W,H);
+    photo.depth=dc; photo.depthMs=performance.now()-t0;
+    _lensStatus('');
+    return dc;
+  })();
+  photo._depthP.catch(err=>{ photo._depthP=null; _lensStatus('AI 景深失敗：'+err.message); });
+  return photo._depthP;
+}
+
+/* ═══ 2. 對齊裁切＋邊緣貼齊 ═══ */
+function _boxMean(src,w,h,r){
+  const tmp=new Float32Array(w*h), out=new Float32Array(w*h);
+  for(let y=0;y<h;y++){
+    const o=y*w; let s=0;
+    for(let x=-r;x<=r;x++) s+=src[o+Math.min(w-1,Math.max(0,x))];
+    for(let x=0;x<w;x++){
+      tmp[o+x]=s/(2*r+1);
+      s+=src[o+Math.min(w-1,x+r+1)]-src[o+Math.max(0,x-r)];
+    }
+  }
+  for(let x=0;x<w;x++){
+    let s=0;
+    for(let y=-r;y<=r;y++) s+=tmp[Math.min(h-1,Math.max(0,y))*w+x];
+    for(let y=0;y<h;y++){
+      out[y*w+x]=s/(2*r+1);
+      s+=tmp[Math.min(h-1,y+r+1)*w+x]-tmp[Math.max(0,y-r)*w+x];
+    }
+  }
+  return out;
+}
+function _guided(I,P,w,h,r,eps){
+  const n=w*h, IP=new Float32Array(n), II=new Float32Array(n);
+  for(let i=0;i<n;i++){ IP[i]=I[i]*P[i]; II[i]=I[i]*I[i]; }
+  const mI=_boxMean(I,w,h,r), mP=_boxMean(P,w,h,r), mIP=_boxMean(IP,w,h,r), mII=_boxMean(II,w,h,r);
+  const A=new Float32Array(n), B=new Float32Array(n);
+  for(let i=0;i<n;i++){ const v=mII[i]-mI[i]*mI[i], cv=mIP[i]-mI[i]*mP[i]; A[i]=cv/(v+eps); B[i]=mP[i]-A[i]*mI[i]; }
+  const mA=_boxMean(A,w,h,r), mB=_boxMean(B,w,h,r), q=new Float32Array(n);
+  for(let i=0;i<n;i++) q[i]=Math.min(1,Math.max(0,mA[i]*I[i]+mB[i]));
+  return q;
+}
+function _lensBase(photo){
+  const key=JSON.stringify(photo.settings.crop);
+  if(photo._lb && photo._lb.key===key && photo._lb.depth===photo.depth) return photo._lb;
+  const src=prepareSource(photo,LENS_RES), w=src.width, h=src.height;
+  const dep=prepareSource(photo,LENS_RES,photo.depth);
+  const rgb=src.getContext('2d').getImageData(0,0,w,h).data;
+  const dd=dep.getContext('2d').getImageData(0,0,w,h).data;
+  const I=new Float32Array(w*h), P=new Float32Array(w*h);
+  for(let i=0;i<w*h;i++){ I[i]=(0.299*rgb[i*4]+0.587*rgb[i*4+1]+0.114*rgb[i*4+2])/255; P[i]=dd[i*4]/255; }
+  const disp=_guided(I,P,w,h,Math.max(2,Math.round(Math.max(w,h)/160)),0.0015);
+  /* 線性光＋亮處還原（在 2 倍解析度做完再平均下來：小燈泡才不會先被縮小平均掉） */
+  const big=prepareSource(photo,LENS_RES*2), bw=big.width, bh=big.height, bd=big.getContext('2d').getImageData(0,0,bw,bh).data;
+  const lin=new Float32Array(w*h*3), cnt=new Float32Array(w*h);
+  for(let y=0;y<bh;y++){ const ty=Math.min(h-1,Math.floor(y*h/bh));
+    for(let x=0;x<bw;x++){ const tx=Math.min(w-1,Math.floor(x*w/bw)), o=(y*bw+x)*4, t=ty*w+tx;
+      const r=_S2L[bd[o]], g=_S2L[bd[o+1]], b=_S2L[bd[o+2]], k=_lensExpandK(Math.max(r,g,b));
+      lin[t*3]+=r*k; lin[t*3+1]+=g*k; lin[t*3+2]+=b*k; cnt[t]++; } }
+  for(let i=0;i<w*h;i++){ const c=cnt[i]||1; lin[i*3]/=c; lin[i*3+1]/=c; lin[i*3+2]/=c; }
+  photo._lb={key,depth:photo.depth,w,h,src,rgb,disp,lin,bokeh:null};
+  return photo._lb;
+}
+/* 原圖上的點（0～1）→ 裁切旋轉後的位置（0～1），跟 prepareSource 同一套幾何 */
+function lensMapPoint(photo,u,v){
+  const img=photo.img, cset=photo.settings.crop, W=img.width, H=img.height;
+  const swap=cset.rot90%2===1, bw=swap?H:W, bh=swap?W:H;
+  const ratios={'orig':bw/bh,'1:1':1,'4:5':4/5,'3:2':3/2,'16:9':16/9};
+  const R=ratios[cset.aspect]||bw/bh;
+  let cw,ch; if(bw/bh>R){ch=bh;cw=bh*R;}else{cw=bw;ch=bw/R;}
+  const th=cset.angle*Math.PI/180, cos=Math.abs(Math.cos(th)), sin=Math.abs(Math.sin(th));
+  const z=Math.max((cw*cos+ch*sin)/bw,(cw*sin+ch*cos)/bh);
+  const lx=(u-0.5)*W*z, ly=(v-0.5)*H*z, a=th+cset.rot90*Math.PI/2;
+  return [(lx*Math.cos(a)-ly*Math.sin(a))/cw+0.5, (lx*Math.sin(a)+ly*Math.cos(a))/ch+0.5];
+}
+/* 裁切後畫面裡的人臉（0～1） */
+function lensFacesInCrop(photo){
+  return (photo.faces||[]).map(f=>{
+    const a=lensMapPoint(photo,f.x0,f.y0), b=lensMapPoint(photo,f.x1,f.y1), c=lensMapPoint(photo,(f.x0+f.x1)/2,(f.y0+f.y1)/2);
+    const x0=Math.min(a[0],b[0]), x1=Math.max(a[0],b[0]), y0=Math.min(a[1],b[1]), y1=Math.max(a[1],b[1]);
+    return {x:c[0],y:c[1],x0,y0,x1,y1,area:(x1-x0)*(y1-y0)};
+  }).filter(f=>f.x>0&&f.x<1&&f.y>0&&f.y<1);
+}
+/* 自動對焦（像富士的人臉偵測對焦）：
+   有人臉 → 對「主角」那張臉：臉越大（越近）、越靠中間越優先；對眼睛那一帶
+   沒人臉 → 畫面中間偏上那塊，取比較近的那群 */
+function _lensAutoFocus(photo,lb){
+  const fs=lensFacesInCrop(photo);
+  if(fs.length){
+    let best=null, bs=-1;
+    for(const f of fs){ const sc=f.area*(1.25-Math.hypot(f.x-0.5,f.y-0.45)); if(sc>bs){ bs=sc; best=f; } }
+    LENS.focusFaces=[best];
+    return _lensFocusAt(lb,best.x,best.y-(best.y1-best.y0)*0.1);
+  }
+  LENS.focusFaces=[];
+  const {w,h,disp}=lb, v=[];
+  for(let y=Math.round(h*0.15);y<h*0.8;y+=2) for(let x=Math.round(w*0.2);x<w*0.8;x+=2) v.push(disp[y*w+x]);
+  v.sort((a,b)=>a-b);
+  return v[Math.floor(v.length*0.75)]||0.5;
+}
+function _lensFocusAt(lb,fx,fy){
+  const {w,h,disp}=lb, cx=Math.round(fx*(w-1)), cy=Math.round(fy*(h-1)), v=[], r=Math.max(2,Math.round(w/200));
+  for(let y=cy-r;y<=cy+r;y++) for(let x=cx-r;x<=cx+r;x++){ if(x>=0&&y>=0&&x<w&&y<h) v.push(disp[y*w+x]); }
+  v.sort((a,b)=>a-b);
+  return v.length?v[v.length>>1]:0.5;
+}
+/* 對焦點的視差 */
+function lensFocusDisp(photo){
+  const L=photo.settings.lens, lb=_lensBase(photo);
+  return (L.fx==null) ? _lensAutoFocus(photo,lb) : _lensFocusAt(lb,L.fx,L.fy);
+}
+
+/* ═══ 3+4. 模糊圈＋散景層 ═══ */
+const LENS_FS=`precision highp float;
+varying vec2 uv;
+uniform sampler2D colH, colL, coc;
+uniform vec2 res;
+uniform float rmax, nS, blade, cat, ca, rim, dA;
+const float ENC=64.0;
+const float LENS_EMAX=17.0;
+float C(vec2 t){ vec4 c=texture2D(coc,t); return ((c.r*65280.0+c.g*255.0)/65535.0-0.5)*2.0*ENC; }
+/* 顏色＝線性光（亮處已還原），16 位元平方根編碼分兩張圖存 */
+vec3 E(vec2 t){ vec3 v=(texture2D(colH,t).rgb*65280.0+texture2D(colL,t).rgb*255.0)/65535.0; return v*v*LENS_EMAX; }
+float aper(vec2 u, vec2 pos){
+  float rr=length(u);
+  float th=atan(u.y,u.x)+0.2;
+  float seg=6.2831853/7.0;
+  float a=mod(th,seg)-seg*0.5;
+  float lim=mix(1.0, 0.9009689/cos(a), blade);
+  float d1=rr/lim;
+  float pl=length(pos);
+  float d2=1.0;
+  if(pl>0.001){ vec2 s=pos/pl*cat*pow(pl,1.5); d2=length(u-s); }
+  return max(d1,d2);
+}
+void main(){
+  vec2 p=uv*res;
+  float c0=C(uv), a0=abs(c0);
+  vec3 cen=E(uv);
+  float w0=1.0/max(3.14159*a0*a0,1.0);
+  vec3 acc=cen*w0, ws=vec3(w0);
+  float rot=fract(sin(dot(floor(p),vec2(12.9898,78.233)))*43758.5453)*6.2831853;
+  for(int i=0;i<400;i++){
+    if(float(i)>=nS) break;
+    float fi=float(i)+0.5;
+    float r=rmax*sqrt(fi/nS);
+    float th=fi*2.3999632+rot;
+    vec2 o=vec2(cos(th),sin(th))*r;
+    vec2 t=(p+o)/res;
+    if(t.x<0.0||t.y<0.0||t.x>1.0||t.y>1.0) continue;
+    float cq=C(t), aq=abs(cq);
+    if(cq>c0) aq=min(aq,max(a0*2.0,1.0));
+    if(aq<0.5||aq*1.06+1.0<r) continue;
+    vec2 pos=(t-0.5)*2.0*vec2(res.x/length(res),res.y/length(res))*1.41421356;
+    float d=aper(-o/aq,pos);
+    float k=aq;
+    vec3 sc= cq>0.0 ? vec3(1.0-ca,1.0,1.0-ca) : vec3(1.0,1.0-ca,1.0);
+    vec3 cov=clamp((sc-d)*k+0.5,0.0,1.0);
+    float wa=dA/max(3.14159*aq*aq,1.0)*(1.0+rim*pow(min(d,1.0),6.0));
+    vec3 cl=E(t);
+    acc+=cl*cov*wa; ws+=cov*wa;
+  }
+  vec3 e=acc/ws;
+  float m=max(max(e.r,e.g),e.b);
+  vec3 l=e*(1.0/(1.0+0.94*m));
+  gl_FragColor=vec4(pow(min(l,vec3(1.0)),vec3(1.0/2.2)),1.0);
+}`;
+function _lensGL(){
+  if(LENS.glTried) return LENS.gl;
+  LENS.glTried=true;
+  try{
+    const cvs=document.createElement('canvas');
+    const gl=cvs.getContext('webgl',{preserveDrawingBuffer:true,premultipliedAlpha:false,antialias:false,alpha:false});
+    if(!gl) return null;
+    const sh=(t,s)=>{ const o=gl.createShader(t); gl.shaderSource(o,s); gl.compileShader(o); if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+    const p=gl.createProgram(); gl.attachShader(p,sh(gl.VERTEX_SHADER,GPU_VS)); gl.attachShader(p,sh(gl.FRAGMENT_SHADER,LENS_FS));
+    gl.bindAttribLocation(p,0,'p'); gl.linkProgram(p); if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+    const tex=filt=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,filt); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,filt);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); return t; };
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);
+    const U=n=>gl.getUniformLocation(p,n);
+    LENS.gl={gl,cvs,p,tColH:tex(gl.NEAREST),tColL:tex(gl.NEAREST),tCoc:tex(gl.NEAREST),
+      u:{colH:U('colH'),colL:U('colL'),coc:U('coc'),res:U('res'),rmax:U('rmax'),nS:U('nS'),blade:U('blade'),cat:U('cat'),ca:U('ca'),rim:U('rim'),dA:U('dA')}};
+    cvs.addEventListener('webglcontextlost',e=>{ e.preventDefault(); LENS.gl=null; });
+  }catch(err){ console.warn('鏡頭 GPU 停用：',err); LENS.gl=null; }
+  return LENS.gl;
+}
+const _L2S=new Uint8ClampedArray(4096);
+const _S2L=new Float32Array(256);
+for(let i=0;i<256;i++) _S2L[i]=Math.pow(i/255,2.2);
+for(let i=0;i<4096;i++) _L2S[i]=Math.round(Math.pow(i/4095,1/2.2)*255);
+/* 亮處還原成「真的很亮」：JPEG 把燈泡、反光都壓在白色，真的光比白色亮十幾倍 → 散景光斑才會又亮又圓
+   e = l/(1−0.94m)（m＝最亮的色版，最多 16.7 倍）；反過來 l = e/(1+0.94m_e)，清楚的地方來回一次完全不變 */
+function _lensExpandK(m){ return 1/Math.max(1-0.94*m,0.06); }
+/* 沒有 WebGL 時的 CPU 版本（同一套算法，取樣少一點） */
+function _lensBokehCPU(w,h,L,coc,T,rmax,nS){
+  const out=new Uint8ClampedArray(w*h*4);
+  const dA=Math.PI*rmax*rmax/nS, diag=Math.hypot(w,h), seg=2*Math.PI/7;
+  const ox=new Float32Array(nS), oy=new Float32Array(nS), orr=new Float32Array(nS);
+  for(let i=0;i<nS;i++){ const fi=i+0.5, r=rmax*Math.sqrt(fi/nS), th=fi*2.3999632; ox[i]=Math.cos(th)*r; oy[i]=Math.sin(th)*r; orr[i]=r; }
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+    const ci=y*w+x, c0=coc[ci], a0=Math.abs(c0);
+    const w0=1/Math.max(Math.PI*a0*a0,1);
+    let ar=L[ci*3]*w0, ag=L[ci*3+1]*w0, ab=L[ci*3+2]*w0, wr=w0, wg=w0, wb=w0;
+    if(a0>=0.5 || rmax>=1){
+      for(let i=0;i<nS;i++){
+        const qx=Math.round(x+ox[i]), qy=Math.round(y+oy[i]);
+        if(qx<0||qy<0||qx>=w||qy>=h) continue;
+        const qi=qy*w+qx, cq=coc[qi]; let aq=Math.abs(cq);
+        if(cq>c0) aq=Math.min(aq,Math.max(a0*2,1));
+        if(aq<0.5||aq*1.06+1<orr[i]) continue;
+        const ux=-ox[i]/aq, uy=-oy[i]/aq, rr=Math.hypot(ux,uy);
+        const a=((Math.atan2(uy,ux)+0.2)%seg+seg)%seg-seg/2;
+        const d1=rr/(1+(0.9009689/Math.cos(a)-1)*T.blade);
+        const px=(qx/w-0.5)*2*w/diag*1.41421356, py=(qy/h-0.5)*2*h/diag*1.41421356, pl=Math.hypot(px,py);
+        let d2=1; if(pl>0.001){ const s=T.cat*Math.pow(pl,1.5)/pl; d2=Math.hypot(ux-px*s,uy-py*s); }
+        const d=Math.max(d1,d2);
+        const sR=cq>0?1-T.ca:1, sG=cq>0?1:1-T.ca;
+        const cR=Math.min(1,Math.max(0,(sR-d)*aq+0.5)), cG=Math.min(1,Math.max(0,(sG-d)*aq+0.5));
+        if(cR<=0&&cG<=0) continue;
+        const wa=dA/Math.max(Math.PI*aq*aq,1)*(1+T.rim*Math.pow(Math.min(d,1),6));
+        ar+=L[qi*3]*cR*wa; ag+=L[qi*3+1]*cG*wa; ab+=L[qi*3+2]*cR*wa; wr+=cR*wa; wg+=cG*wa; wb+=cR*wa;
+      }
+    }
+    let r=ar/wr, g=ag/wg, b=ab/wb; const m=Math.max(r,g,b), k=1/(1+0.94*m);
+    out[ci*4]=_L2S[Math.min(4095,Math.round(r*k*4095))]; out[ci*4+1]=_L2S[Math.min(4095,Math.round(g*k*4095))];
+    out[ci*4+2]=_L2S[Math.min(4095,Math.round(b*k*4095))]; out[ci*4+3]=255;
+  }
+  return out;
+}
+const LENS_LAYER_R=10, LENS_LAYER_R_FAST=5;   /* 散景層上的最大模糊半徑（超過就降解析度）；FAST＝手指還在拖時的快速預覽 */
+function _lensUp(c,w,h){
+  const o=document.createElement('canvas'); o.width=w; o.height=h;
+  const x=o.getContext('2d',{willReadFrequently:true}); x.imageSmoothingEnabled=true; x.imageSmoothingQuality='high';
+  x.drawImage(c,0,0,w,h); return x.getImageData(0,0,w,h).data;
+}
+/* 大光斑裡的取樣雜點抹平：只在模糊很大的地方（≥6px）做 3×3 平均，清楚/微糊的地方不動 */
+function _lensDenoise(d,lc,w,h){
+  const src=new Uint8ClampedArray(d);
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+    const i=y*w+x, k=Math.min(1,Math.max(0,(Math.abs(lc[i])-2)/4)); if(!k) continue;
+    for(let c=0;c<3;c++){ let s=0,n=0;
+      for(let dy=-1;dy<=1;dy++){ const yy=y+dy; if(yy<0||yy>=h) continue;
+        for(let dx=-1;dx<=1;dx++){ const xx=x+dx; if(xx<0||xx>=w) continue; s+=src[(yy*w+xx)*4+c]; n++; } }
+      d[i*4+c]=src[i*4+c]+(s/n-src[i*4+c])*k; }
+  }
+}
+function _lensBokeh(photo,fast){
+  const L=photo.settings.lens, lb=_lensBase(photo);
+  const nf=Math.max(0.02,lensFocusDisp(photo));
+  const beta=(photo.lensCal&&photo.lensCal.beta)||0;
+  const key=[L.f,L.dist,nf,fast?1:0,beta].join(',');
+  if(lb.bokeh && lb.bokeh.key===key) return lb.bokeh;
+  const {w,h,disp}=lb, N=L.f, s=(L.dist||lensAutoDist(photo,nf))*1000, T=lensTraits(N);
+  const K=LENS_F*LENS_F/(N*Math.max(1,s-LENS_F));            /* 無限遠的模糊圈（mm） */
+  const pxPerMm=Math.hypot(w,h)/LENS_DIAG;
+  const coc=new Float32Array(w*h); let amax=0;
+  for(let i=0;i<w*h;i++){
+    let r=K*(1-(disp[i]+beta)/(nf+beta))*pxPerMm/2;                           /* 半徑（px），正＝焦點後方 */
+    r=Math.max(-LENS_RMAX,Math.min(LENS_RMAX,r));
+    coc[i]=r; const a=Math.abs(r); if(a>amax) amax=a;
+  }
+  /* 模糊越大，散景層解析度越低（模糊本來就沒有細節）→ 每點取樣數固定在合理範圍，速度穩定 */
+  const sc=Math.min(1,(fast?LENS_LAYER_R_FAST:LENS_LAYER_R)/Math.max(1,amax));
+  const lw=Math.max(8,Math.round(w*sc)), lh=Math.max(8,Math.round(h*sc)), kx=w/lw, ky=h/lh;
+  const lc=new Float32Array(lw*lh); let lmax=0;
+  /* 線性光平均到散景層解析度（能量守恆，小亮點不會不見） */
+  let lf=new Float32Array(lw*lh*3);
+  { const cn=new Float32Array(lw*lh);
+    for(let y=0;y<h;y++){ const ty=Math.min(lh-1,Math.floor(y*lh/h));
+      for(let x=0;x<w;x++){ const tx=Math.min(lw-1,Math.floor(x*lw/w)), i=y*w+x, t=ty*lw+tx;
+        lf[t*3]+=lb.lin[i*3]; lf[t*3+1]+=lb.lin[i*3+1]; lf[t*3+2]+=lb.lin[i*3+2]; cn[t]++; } }
+    for(let i=0;i<lw*lh;i++){ const c=cn[i]||1; lf[i*3]/=c; lf[i*3+1]/=c; lf[i*3+2]/=c; } }
+  /* 模糊大時先稍微柔一下（1-2-1）：小亮點的能量攤開，取樣才不會漏 → 光斑不會有顆粒 */
+  if(amax*sc>=4){
+    const t=new Float32Array(lf.length);
+    for(let y=0;y<lh;y++) for(let x=0;x<lw;x++) for(let k=0;k<3;k++){ const a=Math.max(0,x-1), b=Math.min(lw-1,x+1);
+      t[(y*lw+x)*3+k]=(lf[(y*lw+a)*3+k]+2*lf[(y*lw+x)*3+k]+lf[(y*lw+b)*3+k])/4; }
+    for(let y=0;y<lh;y++) for(let x=0;x<lw;x++) for(let k=0;k<3;k++){ const a=Math.max(0,y-1), b=Math.min(lh-1,y+1);
+      lf[(y*lw+x)*3+k]=(t[(a*lw+x)*3+k]+2*t[(y*lw+x)*3+k]+t[(b*lw+x)*3+k])/4; }
+  }
+  for(let y=0;y<lh;y++) for(let x=0;x<lw;x++){
+    const v=coc[Math.min(h-1,Math.floor((y+0.5)*ky))*w+Math.min(w-1,Math.floor((x+0.5)*kx))]*sc;
+    lc[y*lw+x]=v; if(Math.abs(v)>lmax) lmax=Math.abs(v);
+  }
+  const rmax=Math.max(1,lmax*1.06+1);
+  let px=null;
+  const G=_lensGL();
+  if(G){
+    try{
+      const gl=G.gl; G.cvs.width=lw; G.cvs.height=lh; gl.viewport(0,0,lw,lh);
+      gl.useProgram(G.p);
+      const hi=new Uint8Array(lw*lh*4), lo=new Uint8Array(lw*lh*4);
+      for(let i=0;i<lw*lh;i++){ for(let k=0;k<3;k++){ const v=Math.round(Math.sqrt(Math.min(1,lf[i*3+k]/17))*65535); hi[i*4+k]=v>>8; lo[i*4+k]=v&255; } hi[i*4+3]=lo[i*4+3]=255; }
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,G.tColH);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,lw,lh,0,gl.RGBA,gl.UNSIGNED_BYTE,hi);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,G.tColL);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,lw,lh,0,gl.RGBA,gl.UNSIGNED_BYTE,lo);
+      const enc=new Uint8Array(lw*lh*4);
+      for(let i=0;i<lw*lh;i++){ const v=Math.round((lc[i]/64/2+0.5)*65535); enc[i*4]=v>>8; enc[i*4+1]=v&255; enc[i*4+3]=255; }
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,G.tCoc);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,lw,lh,0,gl.RGBA,gl.UNSIGNED_BYTE,enc);
+      const nS=Math.round(Math.min(400,Math.max(24,Math.PI*rmax*rmax/1.8)));
+      const u=G.u;
+      gl.uniform1i(u.colH,0); gl.uniform1i(u.colL,2); gl.uniform1i(u.coc,1); gl.uniform2f(u.res,lw,lh);
+      gl.uniform1f(u.rmax,rmax); gl.uniform1f(u.nS,nS); gl.uniform1f(u.blade,T.blade); gl.uniform1f(u.cat,T.cat);
+      gl.uniform1f(u.ca,T.ca); gl.uniform1f(u.rim,T.rim); gl.uniform1f(u.dA,Math.PI*rmax*rmax/nS);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      if(gl.getError()!==gl.NO_ERROR) throw new Error('WebGL error');
+      const rd=document.createElement('canvas'); rd.width=lw; rd.height=lh;
+      const rx=rd.getContext('2d',{willReadFrequently:true}); rx.drawImage(G.cvs,0,0);
+      const ld=rx.getImageData(0,0,lw,lh); _lensDenoise(ld.data,lc,lw,lh); rx.putImageData(ld,0,0);
+      px=_lensUp(rd,w,h);
+    }catch(err){ console.warn('鏡頭 GPU 失敗，改用 CPU：',err); LENS.gl=null; px=null; }
+  }
+  if(!px){
+    const nS=Math.round(Math.min(160,Math.max(24,Math.PI*rmax*rmax/4)));
+    const lo=_lensBokehCPU(lw,lh,lf,lc,T,rmax,nS);
+    _lensDenoise(lo,lc,lw,lh);
+    const c3=document.createElement('canvas'); c3.width=lw; c3.height=lh;
+    c3.getContext('2d').putImageData(new ImageData(lo,lw,lh),0,0);
+    px=_lensUp(c3,w,h);
+  }
+  /* 全開柔光用的模糊層（亮處往外微微發光） */
+  let glow=null;
+  if(T.glow>0){
+    const gc=document.createElement('canvas'); gc.width=w; gc.height=h;
+    gc.getContext('2d').drawImage(makeBlurred(lb.src,Math.max(2,Math.hypot(w,h)/220)),0,0,w,h);
+    glow=gc.getContext('2d').getImageData(0,0,w,h).data;
+  }
+  lb.bokeh={key,px,coc,glow,T,w,h};
+  return lb.bokeh;
+}
+
+/* ═══ 5. 合成到目標尺寸 ═══ */
+const _BAYER=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>(v+0.5)/16-0.5);
+function _lensComposite(bk,src){
+  const W=src.width, H=src.height, {w,h,px,coc,glow,T}=bk;
+  const out=document.createElement('canvas'); out.width=W; out.height=H;
+  const oc=out.getContext('2d'); oc.drawImage(src,0,0);
+  const id=oc.getImageData(0,0,W,H), d=id.data;
+  const sx=w/W, sy=h/H;
+  const x0=new Int32Array(W), x1=new Int32Array(W), fx=new Float32Array(W);
+  for(let x=0;x<W;x++){ const u=Math.min(w-1,Math.max(0,(x+0.5)*sx-0.5)); x0[x]=Math.floor(u); x1[x]=Math.min(w-1,x0[x]+1); fx[x]=u-x0[x]; }
+  const vigK=T.vig, hd=Math.hypot(W,H)/2, cx=W/2, cy=H/2;
+  const vx=new Float32Array(W); for(let x=0;x<W;x++) vx[x]=(x+0.5-cx)*(x+0.5-cx);
+  const VT=new Float32Array(2050), hd2=hd*hd;
+  for(let i=0;i<2050;i++){ const rn=Math.sqrt(i/2048); VT[i]=Math.pow(Math.pow(2,-vigK*Math.pow(rn,2.6)),1/2.2); }
+  const g=T.glow;
+  for(let y=0;y<H;y++){
+    const v=Math.min(h-1,Math.max(0,(y+0.5)*sy-0.5)), y0=Math.floor(v), y1=Math.min(h-1,y0+1), fy=v-y0;
+    const r0=y0*w, r1=y1*w, vy=(y+0.5-cy)*(y+0.5-cy);
+    for(let x=0;x<W;x++){
+      const a=x0[x], b=x1[x], f=fx[x];
+      const i00=r0+a, i01=r0+b, i10=r1+a, i11=r1+b;
+      const w00=(1-f)*(1-fy), w01=f*(1-fy), w10=(1-f)*fy, w11=f*fy;
+      const cc=Math.abs(coc[i00])*w00+Math.abs(coc[i01])*w01+Math.abs(coc[i10])*w10+Math.abs(coc[i11])*w11;
+      let al=0; if(cc>=1.25) al=1; else if(cc>0.35){ const t=(cc-0.35)/0.9; al=t*t*(3-2*t); }
+      const o=(y*W+x)*4;
+      let R=d[o], Gc=d[o+1], B=d[o+2];
+      if(al>0){
+        const j00=i00*4, j01=i01*4, j10=i10*4, j11=i11*4;
+        R+=((px[j00]*w00+px[j01]*w01+px[j10]*w10+px[j11]*w11)-R)*al;
+        Gc+=((px[j00+1]*w00+px[j01+1]*w01+px[j10+1]*w10+px[j11+1]*w11)-Gc)*al;
+        B+=((px[j00+2]*w00+px[j01+2]*w01+px[j10+2]*w10+px[j11+2]*w11)-B)*al;
+      }
+      if(glow){
+        const j00=i00*4, j01=i01*4, j10=i10*4, j11=i11*4;
+        const gr=glow[j00]*w00+glow[j01]*w01+glow[j10]*w10+glow[j11]*w11;
+        const gg=glow[j00+1]*w00+glow[j01+1]*w01+glow[j10+1]*w10+glow[j11+1]*w11;
+        const gb=glow[j00+2]*w00+glow[j01+2]*w01+glow[j10+2]*w10+glow[j11+2]*w11;
+        if(gr>R) R+=(gr-R)*g; if(gg>Gc) Gc+=(gg-Gc)*g; if(gb>B) B+=(gb-B)*g;
+      }
+      if(vigK>0){
+        const ms=VT[Math.min(2049,((vx[x]+vy)/hd2*2048)|0)];
+        R*=ms; Gc*=ms; B*=ms;
+      }
+      const dn=_BAYER[(y&3)*4+(x&3)];   /* 抖動：暗角/散景在暗處不會出現一圈圈色階 */
+      d[o]=R+dn; d[o+1]=Gc+dn; d[o+2]=B+dn;
+    }
+  }
+  oc.putImageData(id,0,0);
+  return out;
+}
+/* 給 pipeline 用：回傳套好鏡頭的來源 canvas（跟 src 同尺寸）；景深還沒好就回 null 並開始算 */
+function lensApplySource(photo,settings,src,noCache,fast){
+  if(!lensActive(settings) || !photo) return null;
+  if(!photo.depth){
+    ensureDepth(photo).then(()=>{ if(FL_HOOKS.lensReady) FL_HOOKS.lensReady(photo); },()=>{});
+    return null;
+  }
+  const bk=_lensBokeh(photo,!!fast);
+  if(noCache) return _lensComposite(bk,src);
+  const c=photo._lensOut;
+  if(c && c.src===src && c.bk===bk) return c.out;
+  const out=_lensComposite(bk,src);
+  photo._lensOut={src,bk,out};
+  return out;
+}
+/* 下載前：確保要用鏡頭的照片都算好景深 */
+function lensPrepare(list){
+  return Promise.all(list.filter(p=>lensActive(p.settings)).map(p=>ensureDepth(p)));
+}

@@ -40,7 +40,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
   /* ── 分頁列 ── */
   const tabs = await page.evaluate(() => [...document.querySelectorAll('#mobileTabbar button')].map(b => { const r = b.getBoundingClientRect(); return [b.textContent.trim(), Math.round(r.left), Math.round(r.right)]; }));
-  ok(tabs.length === 7 && tabs.every(t => t[1] >= 0 && t[2] <= 390) && tabs[4][0].includes('局部'), '分頁列 7 個都放得下：' + tabs.map(t => t[0]).join(' '));
+  ok(tabs.length === 8 && tabs.every(t => t[1] >= 0 && t[2] <= 390) && tabs.some(t => t[0].includes('局部')), '分頁列 8 個都放得下：' + tabs.map(t => t[0]).join(' '));
   await tap('#mobileTabbar button[data-tab="mask"]');
   ok(await page.evaluate(() => currentMobileTab === 'mask' && getComputedStyle($('mkHome')).display === 'flex'), '點「局部」打開遮罩面板');
   await page.screenshot({ path: SHOTS + '/mm0_面板.png' });

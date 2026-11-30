@@ -12,7 +12,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
 <script src="jszip.min.js"></script>
-<script src="engine.js?v=67"></script>
+<script src="engine.js?v=68"></script>
+<script src="lens.js?v=1"></script>
 <style>
   :root{
     --body:#faf3e6; --panel:#fffaf0; --panel-2:#f1e5cf; --line:#dcc9a8;
@@ -376,6 +377,16 @@
     width:5px;height:5px;border-radius:50%;background:var(--fuji-green)}
   .mobile-tabbar button .ic{position:relative}
   .mobile-tabbar button.mod .ic::after{top:-1px;right:-6px}
+  /* v7.0 鏡頭 */
+  .lens-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:2px 2px 6px;font-size:12.5px}
+  .lens-head span{font-size:11px;color:var(--ink-dim)}
+  .lens-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}
+  .lens-hint{font-size:12px;color:var(--ink-dim);line-height:1.4}
+  .lens-note{margin-top:6px;font-size:11px}
+  #lensMark{position:absolute;display:none;pointer-events:none;z-index:6;border:2px solid #5be08a;border-radius:3px;
+    box-shadow:0 0 0 1px rgba(0,0,0,.35),inset 0 0 0 1px rgba(0,0,0,.25)}
+  #lensMark.fade{animation:lensMarkFade 1.8s ease forwards}
+  @keyframes lensMarkFade{0%{opacity:1;transform:scale(1.18)}14%{transform:scale(1)}70%{opacity:1}100%{opacity:0}}
   .gr-sub{display:none}
   .gr-sub.on{display:block}
   .g-row{display:grid;grid-template-columns:4.6em 1fr 2.8em;align-items:center;gap:8px;min-height:34px}
@@ -496,7 +507,7 @@
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v6.9</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v7.0</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY</div>
 </header>
 
@@ -511,6 +522,7 @@
       <div id="cvBox">
         <canvas id="cv"></canvas>
         <canvas id="maskOv"></canvas>
+        <div id="lensMark"></div>
         <div class="orig-badge" id="origBadge">ORIGINAL</div>
       </div>
       <div class="stage-tools">
@@ -559,6 +571,17 @@
       </div>
       <div class="note">構圖屬於單張照片，不會被「套用到其他照片」複製。</div>
     </div>
+    </div><div class="tab-panel" data-tab="lens">
+    <div class="lens-head"><b>FUJINON XF35mm F1.4 R</b><span>模擬鏡頭</span></div>
+    <div id="lensDialBox">
+      <input type="range" id="lensAp" min="0" max="8" step="1" value="0" hidden>
+      <input type="range" id="lensDist" min="0" max="17" step="1" value="0" hidden>
+    </div>
+    <div class="lens-row">
+      <span class="lens-hint" id="lensHint">轉「光圈」開始（f/1.4 背景最糊）</span>
+      <button class="btn btn-ghost btn-mini" id="lensAF" type="button">◎ 自動對焦</button>
+    </div>
+    <div class="note lens-note">點照片＝對焦在那裡 · 距離「自動」會用臉的大小推算你離主角多遠（團體照比較遠，背景只會微糊；想要更糊就把距離調近）· 第一次使用要下載 AI 模型（約 27MB），照片不會上傳</div>
     </div><div class="tab-panel" data-tab="adjust">
     <div id="mAdjust" class="m-only">
       <div class="m-chips" id="mChips"></div>
@@ -742,6 +765,7 @@
 <nav class="mobile-tabbar" id="mobileTabbar">
   <button data-tab="crop"><span class="ic">✂️</span>裁切</button>
   <button data-tab="film" class="active"><span class="ic">🎞</span>濾鏡</button>
+  <button data-tab="lens"><span class="ic">◎</span>鏡頭</button>
   <button data-tab="adjust"><span class="ic">⚙︎</span>調整</button>
   <button data-tab="grade"><span class="ic">🎨</span>調色</button>
   <button data-tab="mask"><span class="ic">◐</span>局部</button>
@@ -775,7 +799,7 @@
 
 <script>
 /* ════════════════════════════════════════
-   FILM LAB v6.9 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
+   FILM LAB v7.0 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
    新增：日期戳章(7段顯示) / 漏光(種子隨機) /
    底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
 ════════════════════════════════════════ */
@@ -1162,6 +1186,7 @@ function addFiles(fileList){
     img.onload=()=>{
       const st=JSON.parse(JSON.stringify(curSettings()));
       st.crop=defaultCrop();   // 構圖不繼承
+      if(st.lens){ st.lens.fx=null; st.lens.fy=null; }   // 鏡頭對焦點不繼承（光圈、距離照舊）
       photos.push({file:f,img,name:f.name,url,checked:false,seed:(Math.random()*1e9)|0,settings:st});
       loaded++;
       if(loaded===files.length){
@@ -1245,14 +1270,15 @@ function copyLook(src){
   return { filmId:src.filmId,
            grade:JSON.parse(JSON.stringify(G(src))),
            opts:JSON.parse(JSON.stringify(src.opts)),
-           deco:JSON.parse(JSON.stringify(src.deco)) };
+           deco:JSON.parse(JSON.stringify(src.deco)),
+           lens:src.lens?{f:src.lens.f,dist:src.lens.dist,fx:null,fy:null}:null };
 }
 $('applyChecked').onclick=()=>{
   const look=copyLook(curSettings());
   let n=0;
   photos.forEach((p,i)=>{
     if(p.checked && i!==currentIdx){
-      Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco)),grade:JSON.parse(JSON.stringify(look.grade))});
+      Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco)),grade:JSON.parse(JSON.stringify(look.grade)),lens:look.lens?Object.assign({},look.lens):p.settings.lens});
       n++;
     }
   });
@@ -1262,7 +1288,7 @@ $('applyChecked').onclick=()=>{
 $('applyAll').onclick=()=>{
   const look=copyLook(curSettings());
   photos.forEach((p,i)=>{
-    if(i!==currentIdx)Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco)),grade:JSON.parse(JSON.stringify(look.grade))});
+    if(i!==currentIdx)Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco)),grade:JSON.parse(JSON.stringify(look.grade)),lens:look.lens?Object.assign({},look.lens):p.settings.lens});
   });
   updateStripBadges();
   flashProgress('已套用到全部照片 ✔');
@@ -1294,7 +1320,7 @@ function render(){
   const meta={photo:p,frameNo:currentIdx+1};
   if(low) meta.finishAt=[previewOriginalCanvas.width,previewOriginalCanvas.height];
   /* 編輯遮罩時不加邊框，照片上的控制點才對得上 */
-  const frameOn=!compareOn && !(typeof maskEditing==='function' && maskEditing());
+  const frameOn=!compareOn && !(typeof maskEditing==='function' && maskEditing()) && currentMobileTab!=='lens';   /* 鏡頭分頁要點照片對焦，不加邊框座標才對得上 */
   const t0=performance.now();
   const out=low ? pipeline(previewLow,p.settings,p.seed,frameOn,previewLowCanvas,meta)
                 : pipeline(previewOriginal,p.settings,p.seed,frameOn,previewOriginalCanvas,meta);
@@ -1437,6 +1463,7 @@ dlOne.onclick=async()=>{
   try{
     await new Promise(r=>setTimeout(r,30));
     const p=photos[currentIdx];
+    await lensPrepare([p]);
     if(isNoOp(p.settings)){ triggerDownload(p.file,p.name); }
     else{ triggerDownload(await canvasToBlob(renderFullCanvas(p,photos.indexOf(p)+1)),outName(p,currentIdx)); }
   }catch(err){showErr('下載失敗：'+err.message);}
@@ -1451,6 +1478,7 @@ shareOne.onclick=async()=>{
   try{
     await new Promise(r=>setTimeout(r,30));
     const p=photos[currentIdx];
+    await lensPrepare([p]);
     const blob = isNoOp(p.settings) ? p.file : await canvasToBlob(renderFullCanvas(p,photos.indexOf(p)+1));
     const name = isNoOp(p.settings) ? p.name : outName(p,currentIdx);
     const file = new File([blob], name, {type: blob.type||'image/jpeg'});
@@ -1476,6 +1504,7 @@ dlAll.onclick=async()=>{
         progressEl.textContent=`處理中 ${i+1}/${photos.length}…`;
         await new Promise(r=>setTimeout(r,60));
         const p=photos[i];
+        await lensPrepare([p]);
         if(isNoOp(p.settings)){triggerDownload(p.file,p.name);}
         else{triggerDownload(await canvasToBlob(renderFullCanvas(p,photos.indexOf(p)+1)),outName(p,i));}
         await new Promise(r=>setTimeout(r,400));
@@ -1486,6 +1515,7 @@ dlAll.onclick=async()=>{
         progressEl.textContent=`處理中 ${i+1}/${photos.length}…`;
         await new Promise(r=>setTimeout(r,20));
         const p=photos[i];
+        await lensPrepare([p]);
         if(isNoOp(p.settings)){
           const ext=(p.name.match(/\.[^.]+$/)||['.jpg'])[0];
           zip.file(`filmlab_original_${String(i+1).padStart(2,'0')}_${p.name.replace(/\.[^.]+$/,'')}${ext}`, p.file);
@@ -2496,6 +2526,78 @@ selectPhoto=function(i){
   else layoutStage();
 };
 if(window.ResizeObserver) new ResizeObserver(()=>layoutStage()).observe(document.querySelector('.panel'));
+
+/* ════════════════════════════════════════
+   v7.0 鏡頭分頁：FUJINON XF35mm F1.4 R（算圖在 lens.js）
+   光圈：關、f/1.4～f/16；距離：自動（用臉推算）或 0.3～10m；點照片＝對焦；◎＝回到自動（人臉）
+════════════════════════════════════════ */
+(function(){
+  const ap=$('lensAp'), di=$('lensDist'); if(!ap||typeof LENS_STOPS==='undefined') return;
+  const hint=$('lensHint'), mark=$('lensMark'), tb=document.querySelector('#mobileTabbar button[data-tab="lens"]');
+  const curLens=()=>{ const st=curSettings(); return st.lens||(st.lens=defaultLens()); };
+  const D=makeDial([
+    {name:'光圈',input:ap,def:0,text:()=>{ const f=LENS_STOPS[+ap.value]; return f?'f/'+f:'關'; },isMod:()=>+ap.value>0},
+    {name:'距離',input:di,def:0,text:()=>{ const v=+di.value; return v?LENS_DISTS[v-1]+'m':'自動'; },isMod:()=>+di.value>0},
+  ],{key:'lens'});
+  $('lensDialBox').appendChild(D.el);
+  function sync(){
+    const p=cur(), L=curLens(), on=lensActive(curSettings());
+    if(tb) tb.classList.toggle('mod',on);
+    if(!p||!on){ hint.textContent='轉「光圈」開始（f/1.4 背景最糊）'; return; }
+    if(!p.depth){ hint.textContent=LENS.status||'AI 準備中…'; return; }
+    const d=lensDistNow(p);
+    const who=L.fx!=null?'對焦在你點的位置':(LENS.focusFaces&&LENS.focusFaces.length?'對焦在臉上':'對焦在畫面中央');
+    hint.textContent=who+' · '+(L.dist?'距離 ':'距離約 ')+(d<1?d.toFixed(2):d.toFixed(1))+'m';
+  }
+  function showMark(){
+    const p=cur();
+    if(!p||!p.depth||!lensActive(p.settings)||currentMobileTab!=='lens'||!cv.clientWidth){ mark.style.display='none'; return; }
+    const L=p.settings.lens, W=cv.clientWidth, H=cv.clientHeight;
+    let x0,y0,x1,y1;
+    if(L.fx!=null){ const s=Math.min(W,H)*0.07; x0=L.fx*W-s; x1=L.fx*W+s; y0=L.fy*H-s; y1=L.fy*H+s; }
+    else if(LENS.focusFaces&&LENS.focusFaces[0]){ const f=LENS.focusFaces[0]; x0=f.x0*W; x1=f.x1*W; y0=f.y0*H; y1=f.y1*H; }
+    else{ mark.style.display='none'; return; }
+    Object.assign(mark.style,{display:'block',left:(cv.offsetLeft+x0)+'px',top:(cv.offsetTop+y0)+'px',width:(x1-x0)+'px',height:(y1-y0)+'px'});
+    mark.classList.remove('fade'); void mark.offsetWidth; mark.classList.add('fade');
+  }
+  const after=()=>setTimeout(()=>{ sync(); showMark(); },60);
+  const onAp=commit=>{ curLens().f=LENS_STOPS[+ap.value]; if(!commit) markInteract(); queueRender(); sync(); if(commit) after(); };
+  const onDi=commit=>{ const v=+di.value; curLens().dist=v?LENS_DISTS[v-1]:null; if(!commit) markInteract(); queueRender(); sync(); };
+  ap.addEventListener('input',()=>onAp(false)); ap.addEventListener('change',()=>onAp(true));
+  di.addEventListener('input',()=>onDi(false)); di.addEventListener('change',()=>onDi(true));
+  $('lensAF').onclick=()=>{ const L=curLens(); L.fx=null; L.fy=null; queueRender(); after(); };
+  FL_HOOKS.lensStatus=s=>{
+    if(s){ progressEl.textContent='🔍 '+s; progressEl.style.display='block'; }
+    else if(/^🔍/.test(progressEl.textContent)) progressEl.style.display='none';
+    sync();
+  };
+  FL_HOOKS.lensReady=p=>{ if(p===cur()){ queueRender(); after(); } };
+  /* 點照片對焦（只在鏡頭分頁、光圈有開的時候；其他時候照舊「按住看原圖」） */
+  let tap=null;
+  $('cvBox').addEventListener('pointerdown',e=>{
+    if(currentMobileTab!=='lens'||compareOn||e.target!==cv||!lensActive(curSettings())) return;
+    e.stopPropagation(); e.preventDefault();
+    tap={x:e.clientX,y:e.clientY,id:e.pointerId};
+  },true);
+  window.addEventListener('pointerup',e=>{
+    if(!tap||e.pointerId!==tap.id) return;
+    const t=tap; tap=null;
+    if(Math.hypot(e.clientX-t.x,e.clientY-t.y)>14) return;
+    const r=cv.getBoundingClientRect(), fx=(e.clientX-r.left)/r.width, fy=(e.clientY-r.top)/r.height;
+    if(fx<0||fx>1||fy<0||fy>1) return;
+    const L=curLens(); L.fx=+fx.toFixed(4); L.fy=+fy.toFixed(4); queueRender(); after();
+  },true);
+  function load(){
+    const L=curLens();
+    ap.value=Math.max(0,LENS_STOPS.indexOf(L.f));
+    const k=L.dist?LENS_DISTS.indexOf(L.dist)+1:0; di.value=k>0?k:0;
+    refreshDials(); sync();
+  }
+  const _selLens=selectPhoto;
+  selectPhoto=function(i){ _selLens(i); load(); if(currentMobileTab==='lens') after(); };
+  $('mobileTabbar').addEventListener('click',()=>setTimeout(()=>{ queueRender(); if(currentMobileTab==='lens'){ load(); after(); } else mark.style.display='none'; },0));
+  load();
+})();
 
 autoLoadLuts();
 </script>

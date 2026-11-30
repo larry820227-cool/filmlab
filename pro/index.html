@@ -12,7 +12,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet" crossorigin>
 <script src="../jszip.min.js"></script>
-<script src="../engine.js?v=67"></script>
+<script src="../engine.js?v=68"></script>
+<script src="../lens.js?v=1"></script>
 <style>
   :root{
     --body:#faf3e6; --panel:#fffaf0; --panel-2:#f1e5cf; --line:#dcc9a8;
@@ -269,7 +270,7 @@
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v6.9 Pro</span> <button id="gpuBadge" class="gpu-badge">CPU</button> <button id="kbdBtn" class="gpu-badge" title="鍵盤快捷鍵（按 ? 也可以）">⌨ 快捷鍵</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v7.0 Pro</span> <button id="gpuBadge" class="gpu-badge">CPU</button> <button id="kbdBtn" class="gpu-badge" title="鍵盤快捷鍵（按 ? 也可以）">⌨ 快捷鍵</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY · <a href="../" style="color:inherit">📱 手機版</a></div>
 </header>
 
@@ -331,6 +332,21 @@
         <input type="range" id="s_cropAngle" min="-15" max="15" value="0" step="0.5">
       </div>
       <div class="note">構圖屬於單張照片，不會被「套用到其他照片」複製。</div>
+    </div>
+    </div><div class="tab-panel" data-tab="lens">
+    <div>
+      <h2>鏡頭 <span class="h2-sub">FUJINON XF35mm F1.4 R</span></h2>
+      <div class="ctrl-row">
+        <span>光圈</span>
+        <select id="lensAp"></select>
+        <span>距離</span>
+        <select id="lensDist"></select>
+      </div>
+      <div class="ctrl-row">
+        <label style="display:flex;align-items:center;gap:5px;font-size:12px"><input type="checkbox" id="lensTapMode"> 點照片＝對焦</label>
+        <button class="tool-btn" id="lensAF" type="button">◎ 自動對焦（人臉）</button>
+      </div>
+      <div class="note" id="lensHint">選光圈開始（f/1.4 背景最糊）。距離「自動」用臉的大小推算；第一次要下載 AI 模型（約 27MB），照片不會上傳。</div>
     </div>
     </div><div class="tab-panel" data-tab="adjust">
     <div class="pc-only">
@@ -929,6 +945,7 @@ function addFiles(fileList){
     img.onload=()=>{
       const st=JSON.parse(JSON.stringify(curSettings()));
       st.crop=defaultCrop();   // 構圖不繼承
+      if(st.lens){ st.lens.fx=null; st.lens.fy=null; }   // 鏡頭對焦點不繼承
       photos.push({file:f,img,name:f.name,url,checked:false,seed:(Math.random()*1e9)|0,settings:st});
       loaded++;
       if(loaded===files.length){
@@ -1012,14 +1029,15 @@ function copyLook(src){
   return { filmId:src.filmId,
            grade:JSON.parse(JSON.stringify(G(src))),
            opts:JSON.parse(JSON.stringify(src.opts)),
-           deco:JSON.parse(JSON.stringify(src.deco)) };
+           deco:JSON.parse(JSON.stringify(src.deco)),
+           lens:src.lens?{f:src.lens.f,dist:src.lens.dist,fx:null,fy:null}:null };
 }
 $('applyChecked').onclick=()=>{
   const look=copyLook(curSettings());
   let n=0;
   photos.forEach((p,i)=>{
     if(p.checked && i!==currentIdx){
-      Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco)),grade:JSON.parse(JSON.stringify(look.grade))});
+      Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco)),grade:JSON.parse(JSON.stringify(look.grade)),lens:look.lens?Object.assign({},look.lens):p.settings.lens});
       n++;
     }
   });
@@ -1029,7 +1047,7 @@ $('applyChecked').onclick=()=>{
 $('applyAll').onclick=()=>{
   const look=copyLook(curSettings());
   photos.forEach((p,i)=>{
-    if(i!==currentIdx)Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco)),grade:JSON.parse(JSON.stringify(look.grade))});
+    if(i!==currentIdx)Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco)),grade:JSON.parse(JSON.stringify(look.grade)),lens:look.lens?Object.assign({},look.lens):p.settings.lens});
   });
   updateStripBadges();
   flashProgress('已套用到全部照片 ✔');
@@ -1061,7 +1079,7 @@ function render(){
   const meta={photo:p,frameNo:currentIdx+1};
   if(low) meta.finishAt=[previewOriginalCanvas.width,previewOriginalCanvas.height];
   /* 對比模式、編輯遮罩時不加邊框（編輯遮罩要讓預覽座標＝照片座標） */
-  const frameOn=!compareOn && !(typeof maskEditing==='function' && maskEditing());
+  const frameOn=!compareOn && !(typeof maskEditing==='function' && maskEditing()) && !(window.__lensTap && window.__lensTap());   /* 點照片對焦時不加邊框，座標才對得上 */
   const t0=performance.now();
   const out=low ? pipeline(previewLow,p.settings,p.seed,frameOn,previewLowCanvas,meta)
                 : pipeline(previewOriginal,p.settings,p.seed,frameOn,previewOriginalCanvas,meta);
@@ -1204,6 +1222,7 @@ dlOne.onclick=async()=>{
   try{
     await new Promise(r=>setTimeout(r,30));
     const p=photos[currentIdx];
+    await lensPrepare([p]);
     if(isNoOp(p.settings)){ triggerDownload(p.file,p.name); }
     else{ triggerDownload(await canvasToBlob(renderFullCanvas(p,photos.indexOf(p)+1)),outName(p,currentIdx)); }
   }catch(err){showErr('下載失敗：'+err.message);}
@@ -1218,6 +1237,7 @@ shareOne.onclick=async()=>{
   try{
     await new Promise(r=>setTimeout(r,30));
     const p=photos[currentIdx];
+    await lensPrepare([p]);
     const blob = isNoOp(p.settings) ? p.file : await canvasToBlob(renderFullCanvas(p,photos.indexOf(p)+1));
     const name = isNoOp(p.settings) ? p.name : outName(p,currentIdx);
     const file = new File([blob], name, {type: blob.type||'image/jpeg'});
@@ -1243,6 +1263,7 @@ dlAll.onclick=async()=>{
         progressEl.textContent=`處理中 ${i+1}/${photos.length}…`;
         await new Promise(r=>setTimeout(r,60));
         const p=photos[i];
+        await lensPrepare([p]);
         if(isNoOp(p.settings)){triggerDownload(p.file,p.name);}
         else{triggerDownload(await canvasToBlob(renderFullCanvas(p,photos.indexOf(p)+1)),outName(p,i));}
         await new Promise(r=>setTimeout(r,400));
@@ -1253,6 +1274,7 @@ dlAll.onclick=async()=>{
         progressEl.textContent=`處理中 ${i+1}/${photos.length}…`;
         await new Promise(r=>setTimeout(r,20));
         const p=photos[i];
+        await lensPrepare([p]);
         if(isNoOp(p.settings)){
           const ext=(p.name.match(/\.[^.]+$/)||['.jpg'])[0];
           zip.file(`filmlab_original_${String(i+1).padStart(2,'0')}_${p.name.replace(/\.[^.]+$/,'')}${ext}`, p.file);
@@ -1983,6 +2005,45 @@ selectPhoto=function(i){ if(maskSel>=0){ maskSel=-1; maskCreating=null; mkOv.sty
 const _removePhotoNoMask=removePhoto;
 removePhoto=function(i){ maskSel=-1; maskCreating=null; mkOv.style.display='none'; _removePhotoNoMask(i); syncMaskPanel(); };
 syncMaskPanel();
+</script>
+<script>
+/* ════ v7.0 鏡頭（電腦版）：算圖在 lens.js ════ */
+(function(){
+  const ap=$('lensAp'), di=$('lensDist'); if(!ap||typeof LENS_STOPS==='undefined') return;
+  const hint=$('lensHint'), tapMode=$('lensTapMode');
+  LENS_STOPS.forEach((f,i)=>ap.add(new Option(f?'f/'+f:'關',i)));
+  di.add(new Option('自動（用臉推算）',0)); LENS_DISTS.forEach((d,i)=>di.add(new Option(d+' m',i+1)));
+  const curLens=()=>{ const st=curSettings(); return st.lens||(st.lens=defaultLens()); };
+  window.__lensTap=()=>tapMode.checked && lensActive(curSettings());
+  function sync(){
+    const p=cur(), L=curLens();
+    if(!p||!lensActive(curSettings())){ hint.textContent='選光圈開始（f/1.4 背景最糊）。距離「自動」用臉的大小推算；第一次要下載 AI 模型（約 27MB），照片不會上傳。'; return; }
+    if(!p.depth){ hint.textContent=LENS.status||'AI 準備中…'; return; }
+    const d=lensDistNow(p);
+    hint.textContent=(L.fx!=null?'對焦在你點的位置':(LENS.focusFaces&&LENS.focusFaces.length?'對焦在臉上':'對焦在畫面中央'))+' · '+(L.dist?'距離 ':'距離約 ')+(d<1?d.toFixed(2):d.toFixed(1))+' m';
+  }
+  ap.onchange=()=>{ curLens().f=LENS_STOPS[+ap.value]; queueRender(); setTimeout(sync,60); };
+  di.onchange=()=>{ const v=+di.value; curLens().dist=v?LENS_DISTS[v-1]:null; queueRender(); setTimeout(sync,60); };
+  $('lensAF').onclick=()=>{ const L=curLens(); L.fx=null; L.fy=null; queueRender(); setTimeout(sync,60); };
+  tapMode.onchange=()=>render();
+  FL_HOOKS.lensStatus=s=>{ if(s){ progressEl.textContent='🔍 '+s; progressEl.style.display='block'; } else if(/^🔍/.test(progressEl.textContent)) progressEl.style.display='none'; sync(); };
+  FL_HOOKS.lensReady=p=>{ if(p===cur()){ queueRender(); setTimeout(sync,60); } };
+  let tap=null;
+  $('cvBox').addEventListener('pointerdown',e=>{
+    if(!window.__lensTap()||compareOn||e.target!==cv) return;
+    e.stopPropagation(); e.preventDefault(); tap={x:e.clientX,y:e.clientY,id:e.pointerId};
+  },true);
+  window.addEventListener('pointerup',e=>{
+    if(!tap||e.pointerId!==tap.id) return;
+    const t=tap; tap=null; if(Math.hypot(e.clientX-t.x,e.clientY-t.y)>8) return;
+    const r=cv.getBoundingClientRect(), fx=(e.clientX-r.left)/r.width, fy=(e.clientY-r.top)/r.height;
+    if(fx<0||fx>1||fy<0||fy>1) return;
+    const L=curLens(); L.fx=+fx.toFixed(4); L.fy=+fy.toFixed(4); queueRender(); setTimeout(sync,60);
+  },true);
+  function load(){ const L=curLens(); ap.value=Math.max(0,LENS_STOPS.indexOf(L.f)); const k=L.dist?LENS_DISTS.indexOf(L.dist)+1:0; di.value=k>0?k:0; sync(); }
+  const _sel=selectPhoto; selectPhoto=function(i){ _sel(i); load(); };
+  load();
+})();
 </script>
 <script>
 if('serviceWorker' in navigator && location.protocol.startsWith('http')){

@@ -10,6 +10,7 @@ https://larry820227-cool.github.io/filmlab/
 
 ## 檔案（v6.3 起拆成手機版／電腦版）
 - `engine.js`：**兩版共用的調色引擎**（濾鏡資料、調色、LUT、GPU、質感、邊框、`pipeline`、`renderFullCanvas`、設定碼、LUT 包載入）。不碰 DOM 元素；要通知介面走 `FL_HOOKS`。一般 script（非 module），函式即全域
+- `lens.js`（v7.0）：**兩版共用的鏡頭模擬**（XF35mm F1.4 R 景深）；`lens-worker.js` 在背景跑 AI；`models/`（Depth Anything V2 Small＋UltraFace，授權見 models/README.md）、`vendor/ort/`（onnxruntime-web wasm）
 - `jszip.min.js`：JSZip 3.10.1（原本內嵌，抽出來共用）
 - `index.html`：**手機版**介面（`/filmlab/`）。不論螢幕寬度都用手機版面；寬螢幕會置中成 600px 並顯示「開電腦版」
 - `pro/index.html`：**電腦版**介面（`/filmlab/pro/`）。右側面板全展開、預覽解析度依螢幕給到 2400px（GPU 時）、鍵盤快捷鍵（? 看表）
@@ -26,12 +27,21 @@ https://larry820227-cool.github.io/filmlab/
 - 遮罩調整是 33³ LUT（OKLab）＋清晰度；GPU 預覽與 CPU 輸出平均差約 0.3，多個遮罩疊到接近爆白時少數像素預覽最多差約 20（輸出不受影響）
 
 ## 發版檢查表
-1. 改了 `engine.js` → 兩個 index.html 的 `engine.js?v=NN` 和兩個 sw.js 的 ASSETS 裡的 `?v=NN` 一起加一
+1. 改了 `engine.js` → 兩個 index.html 的 `engine.js?v=NN` 和兩個 sw.js 的 ASSETS 裡的 `?v=NN` 一起加一；改了 `lens.js`／`lens-worker.js` 一樣要加它們的 `?v=`（lens-worker 的版號寫在 lens.js 裡）。換 AI 模型要換檔名（`filmlab-ai-v1` 快取不會自己更新）
 2. 改了哪一版就把那一版 sw.js 的 `CACHE` 加一（改引擎＝兩版都加）
-3. 測試：抽 `<script>` 跑 `node --check`；改手機版介面或引擎要跑 `tests/mobile_feature_test.js`（每個控制項實際操作、看預覽/輸出有沒有變）；用無頭 Edge（puppeteer-core）把舊版／手機版／電腦版的 `renderFullCanvas` 與 `pipeline` 逐像素比對（顆粒圖塊用 Math.random，比對前要固定種子並清 `grainTile`）
+3. 測試：抽 `<script>` 跑 `node --check`；改手機版介面或引擎要跑 `tests/mobile_feature_test.js`，改鏡頭要跑 `tests/mobile_lens_test.js`（用有人臉的真照片）（每個控制項實際操作、看預覽/輸出有沒有變）；用無頭 Edge（puppeteer-core）把舊版／手機版／電腦版的 `renderFullCanvas` 與 `pipeline` 逐像素比對（顆粒圖塊用 Math.random，比對前要固定種子並清 `grainTile`）
 4. 只動介面的修改，只改那一版的 index.html；兩版邏輯本來就不同，不要硬抽共用介面
 
 ## 版本
+- v7.0（2026-11-30）：**鏡頭分頁：模擬 FUJINON XF35mm F1.4 R 大光圈景深**（`lens.js`＋`lens-worker.js`，手機、電腦版共用；手機版新增第 8 個分頁「◎ 鏡頭」，電腦版在構圖下面）
+  - AI：Depth Anything V2 Small（int8，27MB，`models/`）判斷遠近＋UltraFace RFB-640（1.5MB）找人臉；onnxruntime-web 1.20.1 wasm 版放在 `vendor/ort/`（GitHub Pages 沒有 COOP/COEP → 單執行緒）。在 worker 跑，失敗才改主執行緒。一張照片算一次 → `photo.depth`（灰階 canvas，原圖方向）、`photo.faces`、`photo.lensCal`
+  - SW：`/models/`、`/vendor/` 用到才下載，存在獨立快取 `filmlab-ai-v1`（不跟版本號，發新版不重抓）
+  - `settings.lens={f,dist,fx,fy}`：f＝0（關）或 1.4～16；dist＝null（自動）或公尺；fx/fy＝對焦點（裁切後 0～1，null＝自動）。不進設定碼；「套用全部」會帶光圈/距離但對焦點重設；新照片不繼承對焦點
+  - 光學：35mm、APS-C 對角 28.2mm，模糊圈＝f²/(N(s−f))·|1−(n+β)/(nf+β)|。β 和距離用人臉校正（臉高約 22cm，臉框越小越遠；≥3 張不同遠近的臉用 Theil–Sen 求比例和位移，否則 β=0＝最遠處當無限遠）。自動對焦＝最大、最靠中間那張臉的眼睛一帶
+  - XF35 特性（`lensTraits`）：f/1.4 正圓、收光圈變 7 片圓角葉片；邊緣貓眼（全開最明顯）；縱向色差（焦點後偏綠、前偏洋紅）；光斑邊緣稍亮；亮點在線性光下擴散；全開柔光（球面像差）；暗角 0.8EV@f/1.4
+  - 算法：景深圖對齊裁切（`prepareSource(photo,max,drawImg)`）→ guided filter 貼齊邊緣（800 長邊）→ WebGL 單次 scatter-as-gather（背景不蓋到清楚的前景；模糊大時散景層自動降解析度，`LENS_LAYER_R`）→ 合成到目標尺寸（清楚處用原圖）。散景層跟輸出尺寸無關 → 預覽與下載一致（鏡頭本身的差 0.28/255；有濾鏡時 3.7 是顆粒本來就有的）。拖曳中用快速層（`LENS_LAYER_R_FAST`）
+  - 位置：pipeline 一開始、底片濾鏡之前（光學 → 底片）。總覽牆不套鏡頭。下載前一定要 `await lensPrepare([p])`
+  - 鏡頭分頁裡點照片＝對焦（不是看原圖），而且不加邊框（座標才對得上）
 - v6.9（2026-11-30）：柔焦重做（`applySoft`）。以前透明度跟數值成正比（25 跟 0 看不出差別、100 才突然變成重影），改成「細節柔化 0.5·a^0.55 ＋ 亮處往外暈開（lighten）0.65·a^0.6」，模糊半徑照照片寬度比例（`u=寬/900`），低數值就看得出來、100 仍保留清楚輪廓。內建濾鏡有開柔焦的會稍微更柔一點
 - v6.8（2026-11-30）：全功能逐一檢查（`tests/mobile_feature_test.js`，138 項）後修「調了沒變化」的問題，**引擎有改（兩版都受影響）**：
   - 黑色／白色／分級三區改依「濾鏡實際的亮度範圍」作用（`filmRange(settings)`：黑→白跑一次濾鏡取 OKLab L 的最小/最大，傳進 `bakeGradeLUT(g,N,rg)`／`gradePixelPass(img,g,rg)`）。以前黑色只動 L<0.38，多數濾鏡把黑抬到 0.3 以上 → 黑色 ±100 完全沒效果

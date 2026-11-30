@@ -1207,6 +1207,11 @@ function addFrame(canvas,deco,frameNo){
 function pipeline(sourceImgData, settings, seed, withFrame, srcCanvas, meta){
   const mPhoto=meta&&meta.photo, mNo=(meta&&meta.frameNo)||1;
   const o=settings.opts;
+  /* v7.0 鏡頭：在底片之前先做光學（景深還沒算好就先照原樣顯示） */
+  if(mPhoto && srcCanvas && typeof lensApplySource==='function'){
+    const ls=lensApplySource(mPhoto,settings,srcCanvas,false,!!(meta&&meta.finishAt));
+    if(ls){ srcCanvas=ls; sourceImgData=ls._data||(ls._data=ls.getContext('2d').getImageData(0,0,ls.width,ls.height)); }
+  }
   const work=document.createElement('canvas');
   work.width=sourceImgData.width; work.height=sourceImgData.height;
   const c=work.getContext('2d');
@@ -1244,7 +1249,8 @@ function pipeline(sourceImgData, settings, seed, withFrame, srcCanvas, meta){
 }
 
 /* ── 構圖：從原圖產生裁切旋轉後的來源 ── */
-function prepareSource(photo,maxSide){
+/* drawImg：用同一套裁切旋轉畫另一張圖（鏡頭的景深圖，尺寸可以跟原圖不同） */
+function prepareSource(photo,maxSide,drawImg){
   const img=photo.img;
   const cset=photo.settings.crop;
   const W=img.width,H=img.height;
@@ -1268,18 +1274,20 @@ function prepareSource(photo,maxSide){
   c.translate(Wc/2,Hc/2);
   c.rotate(th);
   c.rotate(cset.rot90*Math.PI/2);
-  c.drawImage(img,-W*z/2,-H*z/2,W*z,H*z);
+  c.drawImage(drawImg||img,-W*z/2,-H*z/2,W*z,H*z);
   return canvas;
 }
 
 /* ── 輸出 ── */
 function isNoOp(st){
   return st.opts.strength===0 && gradeNeutral(st.grade) && st.deco.frame==='none' && !st.deco.dateOn
-    && st.crop.aspect==='orig' && st.crop.angle===0 && st.crop.rot90===0 && !masksActive(st.masks);
+    && st.crop.aspect==='orig' && st.crop.angle===0 && st.crop.rot90===0 && !masksActive(st.masks)
+    && !(st.lens && st.lens.f>0);
 }
 /* 全解析度輸出（一律走 CPU）。frameNo＝邊框上印的張數 */
 function renderFullCanvas(photo,frameNo){
-  const src=prepareSource(photo,null);
+  let src=prepareSource(photo,null);
+  if(typeof lensApplySource==='function') src=lensApplySource(photo,photo.settings,src,true)||src;   /* v7.0 鏡頭（要先 lensPrepare） */
   const data=src.getContext('2d').getImageData(0,0,src.width,src.height);
   const o=photo.settings.opts;
   const work=document.createElement('canvas');
