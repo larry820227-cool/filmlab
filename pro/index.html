@@ -13,7 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet" crossorigin>
 <script src="../jszip.min.js"></script>
 <script src="../engine.js?v=68"></script>
-<script src="../lens.js?v=4"></script>
+<script src="../lens.js?v=5"></script>
 <style>
   :root{
     --body:#faf3e6; --panel:#fffaf0; --panel-2:#f1e5cf; --line:#dcc9a8;
@@ -270,7 +270,7 @@
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v7.3 Pro</span> <button id="gpuBadge" class="gpu-badge">CPU</button> <button id="kbdBtn" class="gpu-badge" title="鍵盤快捷鍵（按 ? 也可以）">⌨ 快捷鍵</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v7.4 Pro</span> <button id="gpuBadge" class="gpu-badge">CPU</button> <button id="kbdBtn" class="gpu-badge" title="鍵盤快捷鍵（按 ? 也可以）">⌨ 快捷鍵</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY · <a href="../" style="color:inherit">📱 手機版</a></div>
 </header>
 
@@ -335,8 +335,10 @@
     </div>
     </div><div class="tab-panel" data-tab="lens">
     <div>
-      <h2>鏡頭 <span class="h2-sub">FUJINON XF35mm F1.4 R</span></h2>
+      <h2>鏡頭 <span class="h2-sub" id="lensName">FUJINON XF35mm F1.4 R</span></h2>
       <div class="ctrl-row">
+        <span>鏡頭</span>
+        <select id="lensFl"><option value="35">35mm F1.4（標準）</option><option value="56">56mm F1.2（人像，背景更糊）</option></select>
         <span>光圈</span>
         <select id="lensAp"></select>
         <span>距離</span>
@@ -1030,7 +1032,7 @@ function copyLook(src){
            grade:JSON.parse(JSON.stringify(G(src))),
            opts:JSON.parse(JSON.stringify(src.opts)),
            deco:JSON.parse(JSON.stringify(src.deco)),
-           lens:src.lens?{f:src.lens.f,dist:src.lens.dist,fx:null,fy:null}:null };
+           lens:src.lens?{f:src.lens.f,fl:lensFl(src.lens),dist:src.lens.dist,fx:null,fy:null}:null };
 }
 $('applyChecked').onclick=()=>{
   const look=copyLook(curSettings());
@@ -2009,9 +2011,9 @@ syncMaskPanel();
 <script>
 /* ════ v7.0 鏡頭（電腦版）：算圖在 lens.js ════ */
 (function(){
-  const ap=$('lensAp'), di=$('lensDist'); if(!ap||typeof LENS_STOPS==='undefined') return;
+  const ap=$('lensAp'), di=$('lensDist'), fl=$('lensFl'); if(!ap||typeof LENS_STOPS==='undefined') return;
   const hint=$('lensHint'), tapMode=$('lensTapMode');
-  LENS_STOPS.forEach((f,i)=>ap.add(new Option(f?'f/'+f:'關',i)));
+  function fillAp(L){ ap.innerHTML=''; lensStops(L).forEach((f,i)=>ap.add(new Option(f?'f/'+f:'關',i))); $('lensName').textContent='FUJINON '+LENS_KINDS[lensFl(L)].name; }
   di.add(new Option('自動（用臉推算）',0)); LENS_DISTS.forEach((d,i)=>di.add(new Option(d+' m',i+1)));
   const curLens=()=>{ const st=curSettings(); return st.lens||(st.lens=defaultLens()); };
   window.__lensTap=()=>tapMode.checked && lensActive(curSettings());
@@ -2022,7 +2024,9 @@ syncMaskPanel();
     const d=lensDistNow(p);
     hint.textContent=(L.fx!=null?'對焦在你點的位置':(LENS.focusFaces&&LENS.focusFaces.length?'對焦在臉上':'對焦在畫面中央'))+' · '+(L.dist?'距離 ':'距離約 ')+(d<1?d.toFixed(2):d.toFixed(1))+' m';
   }
-  ap.onchange=()=>{ curLens().f=LENS_STOPS[+ap.value]; queueRender(); setTimeout(sync,60); };
+  ap.onchange=()=>{ curLens().f=lensStops(curLens())[+ap.value]; queueRender(); setTimeout(sync,60); };
+  fl.onchange=()=>{ const L=curLens(); L.fl=+fl.value===56?56:35; const st=lensStops(L); if(L.f&&st.indexOf(L.f)<0) L.f=st[1];
+    fillAp(L); ap.value=Math.max(0,st.indexOf(L.f)); queueRender(); setTimeout(sync,60); };
   di.onchange=()=>{ const v=+di.value; curLens().dist=v?LENS_DISTS[v-1]:null; queueRender(); setTimeout(sync,60); };
   $('lensAF').onclick=()=>{ const L=curLens(); L.fx=null; L.fy=null; queueRender(); setTimeout(sync,60); };
   tapMode.onchange=()=>render();
@@ -2040,7 +2044,7 @@ syncMaskPanel();
     if(fx<0||fx>1||fy<0||fy>1) return;
     const L=curLens(); L.fx=+fx.toFixed(4); L.fy=+fy.toFixed(4); queueRender(); setTimeout(sync,60);
   },true);
-  function load(){ const L=curLens(); ap.value=Math.max(0,LENS_STOPS.indexOf(L.f)); const k=L.dist?LENS_DISTS.indexOf(L.dist)+1:0; di.value=k>0?k:0; sync(); }
+  function load(){ const L=curLens(); fl.value=String(lensFl(L)); fillAp(L); ap.value=Math.max(0,lensStops(L).indexOf(L.f)); const k=L.dist?LENS_DISTS.indexOf(L.dist)+1:0; di.value=k>0?k:0; sync(); }
   const _sel=selectPhoto; selectPhoto=function(i){ _sel(i); load(); };
   load();
 })();

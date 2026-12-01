@@ -13,7 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
 <script src="jszip.min.js"></script>
 <script src="engine.js?v=68"></script>
-<script src="lens.js?v=4"></script>
+<script src="lens.js?v=5"></script>
 <style>
   :root{
     --body:#faf3e6; --panel:#fffaf0; --panel-2:#f1e5cf; --line:#dcc9a8;
@@ -539,7 +539,7 @@
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v7.3</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v7.4</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY</div>
 </header>
 
@@ -607,6 +607,7 @@
     <div id="lensDialBox">
       <input type="range" id="lensAp" min="0" max="8" step="1" value="0" hidden>
       <input type="range" id="lensDist" min="0" max="17" step="1" value="0" hidden>
+      <input type="range" id="lensFl" min="0" max="1" step="1" value="0" hidden>
     </div>
     <div class="lens-row">
       <span class="lens-hint" id="lensHint">XF35mm F1.4 R · 轉「光圈」開始，點照片可對焦</span>
@@ -829,7 +830,7 @@
 
 <script>
 /* ════════════════════════════════════════
-   FILM LAB v7.3 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
+   FILM LAB v7.4 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
    新增：日期戳章(7段顯示) / 漏光(種子隨機) /
    底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
 ════════════════════════════════════════ */
@@ -1301,7 +1302,7 @@ function copyLook(src){
            grade:JSON.parse(JSON.stringify(G(src))),
            opts:JSON.parse(JSON.stringify(src.opts)),
            deco:JSON.parse(JSON.stringify(src.deco)),
-           lens:src.lens?{f:src.lens.f,dist:src.lens.dist,fx:null,fy:null}:null };
+           lens:src.lens?{f:src.lens.f,fl:lensFl(src.lens),dist:src.lens.dist,fx:null,fy:null}:null };
 }
 $('applyChecked').onclick=()=>{
   const look=copyLook(curSettings());
@@ -2558,22 +2559,23 @@ selectPhoto=function(i){
 if(window.ResizeObserver) new ResizeObserver(()=>layoutStage()).observe(document.querySelector('.panel'));
 
 /* ════════════════════════════════════════
-   v7.0 鏡頭分頁：FUJINON XF35mm F1.4 R（算圖在 lens.js）
-   光圈：關、f/1.4～f/16；距離：自動（用臉推算）或 0.3～10m；點照片＝對焦；◎＝回到自動（人臉）
+   v7.0 鏡頭分頁：FUJINON XF35mm F1.4 R／（v7.4）XF56mm F1.2 R（算圖在 lens.js）
+   光圈：關、f/1.4（56mm 是 f/1.2）～f/16；距離：自動（用臉推算）或 0.3～10m；鏡頭：35mm／56mm；點照片＝對焦；◎＝回到自動（人臉）
 ════════════════════════════════════════ */
 (function(){
-  const ap=$('lensAp'), di=$('lensDist'); if(!ap||typeof LENS_STOPS==='undefined') return;
+  const ap=$('lensAp'), di=$('lensDist'), fl=$('lensFl'); if(!ap||typeof LENS_STOPS==='undefined') return;
   const hint=$('lensHint'), mark=$('lensMark'), tb=document.querySelector('#mobileTabbar button[data-tab="lens"]');
   const curLens=()=>{ const st=curSettings(); return st.lens||(st.lens=defaultLens()); };
   const D=makeDial([
-    {name:'光圈',input:ap,def:0,text:()=>{ const f=LENS_STOPS[+ap.value]; return f?'f/'+f:'關'; },isMod:()=>+ap.value>0},
+    {name:'光圈',input:ap,def:0,text:()=>{ const f=lensStops(curLens())[+ap.value]; return f?'f/'+f:'關'; },isMod:()=>+ap.value>0},
     {name:'距離',input:di,def:0,text:()=>{ const v=+di.value; return v?LENS_DISTS[v-1]+'m':'自動'; },isMod:()=>+di.value>0},
+    {name:'鏡頭',input:fl,def:0,text:()=>+fl.value?'56mm':'35mm',isMod:()=>+fl.value>0},
   ],{key:'lens'});
   $('lensDialBox').appendChild(D.el);
   function sync(){
     const p=cur(), L=curLens(), on=lensActive(curSettings());
     if(tb) tb.classList.toggle('mod',on);
-    if(!p||!on){ hint.textContent='XF35mm F1.4 R · 轉「光圈」開始，點照片可對焦'; return; }
+    if(!p||!on){ hint.textContent=LENS_KINDS[lensFl(L)].name+(lensFl(L)===35?' · 轉「光圈」開始；想更糊換 56mm':' · 轉「光圈」開始，點照片可對焦'); return; }
     if(!p.depth){ hint.textContent=LENS.status||'AI 準備中…'; return; }
     const d=lensDistNow(p);
     const who=L.fx!=null?'對焦在你點的位置':(LENS.focusFaces&&LENS.focusFaces.length?'對焦在臉上':'對焦在畫面中央');
@@ -2591,10 +2593,14 @@ if(window.ResizeObserver) new ResizeObserver(()=>layoutStage()).observe(document
     mark.classList.remove('fade'); void mark.offsetWidth; mark.classList.add('fade');
   }
   const after=()=>setTimeout(()=>{ sync(); showMark(); },60);
-  const onAp=commit=>{ curLens().f=LENS_STOPS[+ap.value]; if(!commit) markInteract(); queueRender(); sync(); if(commit) after(); };
+  const onAp=commit=>{ curLens().f=lensStops(curLens())[+ap.value]; if(!commit) markInteract(); queueRender(); sync(); if(commit) after(); };
+  /* 換鏡頭：光圈盡量維持同一格（35mm 沒有 f/1.2 → f/1.4） */
+  const onFl=commit=>{ const L=curLens(); L.fl=+fl.value?56:35; const st=lensStops(L); if(L.f&&st.indexOf(L.f)<0) L.f=st[1];
+    ap.max=st.length-1; ap.value=Math.max(0,st.indexOf(L.f)); if(!commit) markInteract(); queueRender(); sync(); refreshDials(); if(commit) after(); };
   const onDi=commit=>{ const v=+di.value; curLens().dist=v?LENS_DISTS[v-1]:null; if(!commit) markInteract(); queueRender(); sync(); };
   ap.addEventListener('input',()=>onAp(false)); ap.addEventListener('change',()=>onAp(true));
   di.addEventListener('input',()=>onDi(false)); di.addEventListener('change',()=>onDi(true));
+  fl.addEventListener('input',()=>onFl(false)); fl.addEventListener('change',()=>onFl(true));
   $('lensAF').onclick=()=>{ const L=curLens(); L.fx=null; L.fy=null; queueRender(); after(); };
   FL_HOOKS.lensStatus=s=>{
     if(s){ progressEl.textContent='🔍 '+s; progressEl.style.display='block'; }
@@ -2618,8 +2624,9 @@ if(window.ResizeObserver) new ResizeObserver(()=>layoutStage()).observe(document
     const L=curLens(); L.fx=+fx.toFixed(4); L.fy=+fy.toFixed(4); queueRender(); after();
   },true);
   function load(){
-    const L=curLens();
-    ap.value=Math.max(0,LENS_STOPS.indexOf(L.f));
+    const L=curLens(), st=lensStops(L);
+    fl.value=lensFl(L)===56?1:0; ap.max=st.length-1;
+    ap.value=Math.max(0,st.indexOf(L.f));
     const k=L.dist?LENS_DISTS.indexOf(L.dist)+1:0; di.value=k>0?k:0;
     refreshDials(); sync();
   }

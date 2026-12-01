@@ -123,6 +123,23 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ok(cmp.mean < 4, `下載輸出跟預覽一致（縮小後平均差 ${cmp.mean.toFixed(2)}，輸出 ${cmp.full.join('x')}）`);
   ok(await page.evaluate(() => !isNoOp(cur().settings)), '開鏡頭時下載不會直接給原檔');
 
+  /* 6b. 鏡頭換 56mm 人像鏡 → 背景更糊；光圈多一格 f/1.2；換回 35mm 時 f/1.2 → f/1.4 */
+  const chip = i => page.evaluate(i => { DIALS.find(d => d.el.closest('[data-tab="lens"]')).el.querySelectorAll('.dial-chip')[i].click(); }, i);
+  const cocQ = () => page.evaluate(() => { const a = Float32Array.from(cur()._lb.bokeh.coc, Math.abs).sort(); return a[Math.floor(a.length * 0.75)]; });
+  const sB35 = await snap(), q35 = await cocQ();
+  await chip(2); await wait(450); await swipe(-16); await settle();
+  let LL = await page.evaluate(() => ({ ...cur().settings.lens }));
+  ok(LL.fl === 56 && LL.f === 1.4, `「鏡頭」撥一格 → 56mm（光圈維持 f/${LL.f}）`);
+  const sB56 = await snap(), q56 = await cocQ();
+  ok(q56 > q35 * 1.3 && diff(sB35, sB56) > 0.05, `56mm 背景比 35mm 更糊（模糊半徑 ${q56.toFixed(1)} > ${q35.toFixed(1)}px，畫面差 ${diff(sB35, sB56).toFixed(2)}）`);
+  await page.screenshot({ path: path.join(SHOTS, 'lens_56.png') });
+  await chip(0); await wait(450); await swipe(16); await settle();
+  LL = await page.evaluate(() => ({ ...cur().settings.lens, txt: document.querySelector('[data-tab="lens"].tab-panel .dial-label b').textContent }));
+  ok(LL.f === 1.2 && LL.txt === 'f/1.2', `56mm 光圈往大撥 → f/1.2（顯示 ${LL.txt}）`);
+  await chip(2); await wait(450); await swipe(16); await settle();
+  LL = await page.evaluate(() => ({ ...cur().settings.lens }));
+  ok(LL.fl === 35 && LL.f === 1.4, `換回 35mm → f/1.2 自動變 f/1.4（實際 ${LL.fl}mm f/${LL.f}）`);
+
   /* 7. 關掉 → 跟原圖一模一樣 */
   await page.evaluate(() => { const c = DIALS.find(d => d.el.closest('[data-tab="lens"]')).el.querySelectorAll('.dial-chip')[0]; c.click(); c.click(); }); await settle();
   ok(await page.evaluate(() => cur().settings.lens.f === 0), '光圈連點兩下 → 關');

@@ -10,7 +10,7 @@ https://larry820227-cool.github.io/filmlab/
 
 ## 檔案（v6.3 起拆成手機版／電腦版）
 - `engine.js`：**兩版共用的調色引擎**（濾鏡資料、調色、LUT、GPU、質感、邊框、`pipeline`、`renderFullCanvas`、設定碼、LUT 包載入）。不碰 DOM 元素；要通知介面走 `FL_HOOKS`。一般 script（非 module），函式即全域
-- `lens.js`（v7.0）：**兩版共用的鏡頭模擬**（XF35mm F1.4 R 景深）；`lens-worker.js` 在背景跑 AI；`models/`（Depth Anything V2 Small＋UltraFace＋MODNet，授權見 models/README.md）、`vendor/ort/`（onnxruntime-web wasm）
+- `lens.js`（v7.0）：**兩版共用的鏡頭模擬**（XF35mm F1.4 R／XF56mm F1.2 R 景深）；`lens-worker.js` 在背景跑 AI；`models/`（Depth Anything V2 Small＋UltraFace＋MODNet，授權見 models/README.md）、`vendor/ort/`（onnxruntime-web wasm）
 - `jszip.min.js`：JSZip 3.10.1（原本內嵌，抽出來共用）
 - `index.html`：**手機版**介面（`/filmlab/`）。不論螢幕寬度都用手機版面；寬螢幕會置中成 600px 並顯示「開電腦版」
 - `pro/index.html`：**電腦版**介面（`/filmlab/pro/`）。右側面板全展開、預覽解析度依螢幕給到 2400px（GPU 時）、鍵盤快捷鍵（? 看表）
@@ -33,6 +33,17 @@ https://larry820227-cool.github.io/filmlab/
 4. 只動介面的修改，只改那一版的 index.html；兩版邏輯本來就不同，不要硬抽共用介面
 
 ## 版本
+- v7.4（2026-12-01）：**鏡頭：人像模式（人整個清楚、背景乾淨地糊）＋56mm F1.2 人像鏡**（lens.js、兩版介面）
+  - 起因：朗軒給一張實拍人像（全身清楚、背景奶油糊）要這種感覺。v7.3 單人照外圍有一圈白暈（逆光髮絲的亮邊在散景層被擴散）、身體/頭髮部分會糊、背景不夠糊
+  - 人像模式 `pf`（`_lensPersonFocus`）：有輪廓（lb.M）且對焦點落在輪廓裡（自動＝主角臉中心；點對焦＝點的位置 M>0.5）。點背景 → 不是人像模式，人照舊跟著糊（v7.3 的路）
+    - 背景層：輪廓 M>0.03 再外擴 max(w,h)/200 當洞，coc 與顏色用 `_pushPull` 補（顏色先反還原亮處 l/(1+0.94m)、補完再還原，不然白牆補成灰色、亮邊補成整片亮）
+    - 合成：al ×= (1−M) → 人＝原圖（整個清楚）、背景＝背景層；頭髮細毛照 MODNet 的半透明
+  - `_lensMatteExtend`：MODNet 漏掉身上的東西（掛肩外套、包包）→ 從輪廓 BFS 往外找「原始遠近 ≥ 人的 p10−0.02」且連著人的點（最遠 7% 畫面），導向濾波柔邊後併進 M。深色外套配深背景、遠近 AI 也判錯的情況救不回來
+  - `_lensUpJ`：散景層放大回 w×h 改成「只跟模糊程度相近的格子內插」（4 次方衰減），清楚的東西顏色不會滲進旁邊糊掉的背景（取代 `_lensUp`）。團體照遠距離時跟 v7.3 逐像素一樣
+  - 鏡頭選擇 `settings.lens.fl`（35／56，沒有＝35）：`LENS_KINDS`、`lensFl()`、`lensStops()`（56mm 多 f/1.2）。同構圖 56mm 站遠 56/35 倍（`lensAutoDist` ×fl/35），K=fl²/(N(s−fl)) → 背景約糊 1.9 倍。LENS_RMAX 28→36
+    - 手機版：鏡頭轉盤第 3 格「鏡頭」35mm/56mm（hidden range #lensFl 0/1）；換鏡頭時光圈盡量維持同一格（35mm 沒 f/1.2 → f/1.4），ap.max 跟著換
+    - 電腦版：鏡頭分頁加 `<select id="lensFl">`，光圈選單跟著重建，標題 #lensName
+  - 測試：mobile_lens_test 新增 56mm 段（模糊半徑 75 百分位比 35mm 大 1.3 倍以上、f/1.2、換回 35mm 變 f/1.4）；單人/團體/合成三張全過；CPU 備用 vs GPU 平均差 0.02
 - v7.3（2026-11-30）：**鏡頭：近拍單人照臉不再糊＋單人照人像輪廓**（lens.js，模型 `models/modnet-q8.onnx`）
   - 臉糊的原因：只有一兩張臉時 β=0（最遠處當無限遠），AI 把近拍的人「起伏」放大 3～4 倍（臉中間 p10–p90 遠近差換算成 8～10cm，實際 2～3cm）→ f/1.4 時連對焦的臉都糊（v7.0～7.2 都有，團體照臉小不明顯）
   - 修法：`_lensCalibrate` 多記最大那張臉中間（x 30–70%、y 20–60%）的遠近起伏 `rel`／`relN`；算模糊圈前把離對焦點的差 d 換成 d − t·tanh(d/t)，t＝rel·(nf/relN)²（夾在 0.008～0.12，沒臉用 0.012）→ 對焦附近一層變清楚、背景幾乎不變（團體照前後平均差 0.1～0.4）
