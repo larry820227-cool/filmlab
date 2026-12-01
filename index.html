@@ -533,13 +533,27 @@
     #lensAF{flex:0 0 auto;white-space:nowrap;padding:7px 12px;font-size:12.5px}
     .lens-hint{font-size:11.5px}
   }
+  /* ══ v7.5 底部分頁列：按鈕放大、可左右滑；點到的分頁自動滑到中間，兩邊淡出表示還有 ══ */
+  :root{--tab-h:calc(58px + max(4px, env(safe-area-inset-bottom,0px) - 12px))}
+  @media all{
+    .mobile-tabbar{justify-content:flex-start;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+      -webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;overscroll-behavior-x:contain;padding-left:2px;padding-right:2px}
+    .mobile-tabbar::-webkit-scrollbar{display:none}
+    .mobile-tabbar button{flex:1 0 68px;scroll-snap-align:center;padding:5px 0 3px;gap:3px;font-size:12.5px;
+      -webkit-tap-highlight-color:transparent}
+    .mobile-tabbar button.active{font-weight:600}
+    .mobile-tabbar .ic{font-size:25px}
+    .mobile-tabbar.fade-r{-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
+    .mobile-tabbar.fade-l{-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%);mask-image:linear-gradient(90deg,transparent,#000 12%)}
+    .mobile-tabbar.fade-l.fade-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+  }
 </style>
 </head>
 <body>
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v7.4</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v7.5</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY</div>
 </header>
 
@@ -830,7 +844,7 @@
 
 <script>
 /* ════════════════════════════════════════
-   FILM LAB v7.4 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
+   FILM LAB v7.5 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
    新增：日期戳章(7段顯示) / 漏光(種子隨機) /
    底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
 ════════════════════════════════════════ */
@@ -1584,6 +1598,7 @@ function initMobileTabs(){
     document.body.classList.add('sheet-open');
     currentMobileTab=tab;
     panel.scrollTop=0;
+    centerTab(tab);
     /* 量出面板實際高度，照片區自動縮小讓位（照片永遠看得到） */
     requestAnimationFrame(()=>{
       document.documentElement.style.setProperty('--sheet-h', panel.offsetHeight+'px');
@@ -1591,6 +1606,20 @@ function initMobileTabs(){
     });
   }
   window.__showTab=showTab;
+  /* v7.5 分頁列可左右滑：點到的分頁滑到中間；兩邊還有分頁時淡出提示 */
+  function edgeFade(){
+    const m=bar.scrollWidth-bar.clientWidth;
+    bar.classList.toggle('fade-l',bar.scrollLeft>4);
+    bar.classList.toggle('fade-r',m>4&&bar.scrollLeft<m-4);
+  }
+  function centerTab(tab){
+    const b=bar.querySelector('button[data-tab="'+tab+'"]'); if(!b) return;
+    const x=b.offsetLeft-(bar.clientWidth-b.offsetWidth)/2;
+    try{ bar.scrollTo({left:Math.max(0,x),behavior:'smooth'}); }catch(e){ bar.scrollLeft=Math.max(0,x); }
+  }
+  bar.addEventListener('scroll',edgeFade,{passive:true});
+  addEventListener('resize',edgeFade);
+  requestAnimationFrame(edgeFade);
   function hidePanel(){
     panel.classList.remove('on');
     mask.classList.remove('on');

@@ -20,7 +20,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
   const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/luts\.zip|404/.test(m.text())) errs.push(m.text()); });
   await page.goto('http://localhost:8936/filmlab/', { waitUntil: 'load' }); await page.bringToFront();
-  const tap = async sel => { const b = await page.$eval(sel, e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); await page.touchscreen.tap(b[0], b[1]); await wait(250); };
+  const tap = async sel => { await page.$eval(sel, e => e.scrollIntoView({ block: 'nearest', inline: 'center' })); await wait(150); const b = await page.$eval(sel, e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); await page.touchscreen.tap(b[0], b[1]); await wait(250); };
   const drag = async (pts, holdEnd) => { await page.touchscreen.touchStart(pts[0][0], pts[0][1]); for (const p of pts.slice(1)) { await page.touchscreen.touchMove(p[0], p[1]); await wait(16); } if (holdEnd) await holdEnd(); await page.touchscreen.touchEnd(); await wait(350); };
   const line = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => [a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]);
   const topMean = () => page.evaluate(() => { const d = ctx.getImageData(0, 0, cv.width, 30).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2]; return s / (d.length / 4) / 3; });
@@ -40,7 +40,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
   /* ── 分頁列 ── */
   const tabs = await page.evaluate(() => [...document.querySelectorAll('#mobileTabbar button')].map(b => { const r = b.getBoundingClientRect(); return [b.textContent.trim(), Math.round(r.left), Math.round(r.right)]; }));
-  ok(tabs.length === 8 && tabs.every(t => t[1] >= 0 && t[2] <= 390) && tabs.some(t => t[0].includes('局部')), '分頁列 8 個都放得下：' + tabs.map(t => t[0]).join(' '));
+  ok(tabs.length === 8 && tabs.every(t => t[2] - t[1] >= 64) && tabs.some(t => t[0].includes('局部')), '分頁列 8 個按鈕夠大、可左右滑：' + tabs.map(t => t[0]).join(' '));
   await tap('#mobileTabbar button[data-tab="mask"]');
   ok(await page.evaluate(() => currentMobileTab === 'mask' && getComputedStyle($('mkHome')).display === 'flex'), '點「局部」打開遮罩面板');
   await page.screenshot({ path: SHOTS + '/mm0_面板.png' });

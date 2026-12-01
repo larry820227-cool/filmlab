@@ -57,7 +57,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   /* 1. 分頁按得到 */
   await tap('#mobileTabbar button[data-tab="lens"]'); await settle();
   ok(await page.evaluate(() => currentMobileTab === 'lens'), '點「鏡頭」分頁會打開');
-  ok(await page.evaluate(() => document.querySelectorAll('#mobileTabbar button').length === 8 && [...document.querySelectorAll('#mobileTabbar button')].every(b => b.getBoundingClientRect().right <= innerWidth + 0.5)), '8 個分頁都放得進手機寬度');
+  ok(await page.evaluate(() => { const bar = $('mobileTabbar'), bs = [...bar.querySelectorAll('button')], lb = bar.querySelector('[data-tab="lens"]').getBoundingClientRect();
+    return bs.length === 8 && bs.every(b => b.getBoundingClientRect().width >= 64) && bar.scrollWidth > bar.clientWidth && lb.left >= 0 && lb.right <= innerWidth + 0.5; }), '8 個分頁按鈕夠大（≥64px）、分頁列可左右滑、點到的分頁在畫面內');
   const s0 = await snap();
   ok(await page.evaluate(() => !lensActive(cur().settings)), '一開始鏡頭是關的（不會自動改照片）');
 

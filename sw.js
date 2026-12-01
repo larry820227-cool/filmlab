@@ -1,7 +1,7 @@
 /* 手機版 /filmlab/ 的 Service Worker
    ⚠ 每次發版 CACHE 加一；engine.js 改了，ASSETS 裡的 ?v= 也要跟 index.html 一致
    /pro/ 底下歸電腦版自己的 pro/sw.js 管，這裡一律不碰 */
-const CACHE='filmlab-v74';
+const CACHE='filmlab-v75';
 const ASSETS=['./','./index.html','./engine.js?v=68','./lens.js?v=5','./lens-worker.js?v=1','./jszip.min.js','./manifest.json','./icon-192.png','./icon-512.png'];
 const AI_CACHE='filmlab-ai-v1';   /* 不跟版本號，舊版清快取時不會刪到 */
 self.addEventListener('install',e=>{
