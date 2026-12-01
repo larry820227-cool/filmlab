@@ -307,6 +307,42 @@ function _lensSnap(rgb,P,w,h,iters,M){
   }
   return cur;
 }
+/* 人像輪廓 AI 偶爾把人後面的東西也抓成人（手上拿牌子時，牌子後面的招牌／柱子）：
+   輪廓裡「AI 很確定是人（M>0.5）、遠近卻比人遠很多」（< min(人的 p10−0.15, 中位數−0.3)）的一整塊拿掉，
+   再把它旁邊一樣遠的半透明部分一起拿掉。
+   先侵蝕再膨脹（半徑 2）：細細的髮絲（AI 遠近在髮絲上本來就不準）不會被當成一塊；沒連到這種塊的髮尾照舊保留。
+   邊緣用照片導引柔化，但只作用在遠的點上（人的邊不會被削掉） */
+function _lensMatteFar(M,P,I,w,h,pv,rgb){
+  pv=Float32Array.from(pv).sort();
+  const thr=Math.min(pv[Math.floor(pv.length*0.1)]-0.15, pv[pv.length>>1]-0.3), n=w*h;
+  let F=new Uint8Array(n), nf=0;
+  for(let i=0;i<n;i++) if(M[i]>0.5&&P[i]<thr){ F[i]=1; nf++; }
+  if(nf<n*0.0005) return M;
+  const morph=(A,r,er)=>{ const t=new Uint8Array(n), o=new Uint8Array(n);
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++){ let v=er?1:0; for(let k=Math.max(0,x-r);k<=Math.min(w-1,x+r);k++){ const a=A[y*w+k]; if(er?!a:a){ v=er?0:1; break; } } t[y*w+x]=v; }
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++){ let v=er?1:0; for(let k=Math.max(0,y-r);k<=Math.min(h-1,y+r);k++){ const a=t[k*w+x]; if(er?!a:a){ v=er?0:1; break; } } o[y*w+x]=v; }
+    return o; };
+  F=morph(morph(F,2,true),2,false);
+  /* 成塊的地方往外擴一點（約畫面 1%）：一起拿掉它旁邊一樣遠的半透明部分；不用一路長，不然會順著人的邊緣繞一圈 */
+  const D=morph(F,Math.max(3,Math.round(Math.max(w,h)/100)),false), R=new Uint8Array(n); nf=0;
+  /* 遠近 AI 也會把人後面的頭髮（髮髻、髮尾）判成很遠 → 再看顏色（5×5 平均）：
+     附近（約畫面 2.5% 內）的背景（M<0.1）裡找得到更像的顏色才拿掉；附近的人（M>0.9、不遠）裡有更像的就留著。
+     用「最像的那一點」比，不用平均：牌子後面的白招牌旁邊同時有綠樹和白柱子，平均起來會變成「不像背景」 */
+  const r=Math.max(4,Math.round(Math.max(w,h)/40)), st=Math.max(1,r>>3), Cb=[];
+  for(let k=0;k<3;k++){ const c=new Float32Array(n); for(let i=0;i<n;i++) c[i]=rgb[i*4+k]; Cb.push(_boxMean(c,w,h,2)); }
+  for(let i=0;i<n;i++){ if(!(D[i]&&M[i]>0.03&&P[i]<thr)) continue;
+    const x=i%w, y=(i-x)/w, c0=Cb[0][i], c1=Cb[1][i], c2=Cb[2][i]; let dB=1e9, dP=1e9;
+    for(let yy=Math.max(0,y-r);yy<=Math.min(h-1,y+r);yy+=st) for(let xx=Math.max(0,x-r);xx<=Math.min(w-1,x+r);xx+=st){
+      const j=yy*w+xx, m=M[j]; if(m>=0.1&&!(m>0.9&&P[j]>=thr)) continue;
+      const d=Math.abs(Cb[0][j]-c0)+Math.abs(Cb[1][j]-c1)+Math.abs(Cb[2][j]-c2);
+      if(m<0.1){ if(d<dB) dB=d; } else if(d<dP) dP=d; }
+    if(dB<1e9&&dB<dP){ R[i]=1; nf++; } }
+  if(nf<n*0.0005) return M;
+  const Ff=new Float32Array(n); for(let i=0;i<n;i++) Ff[i]=R[i];
+  const G=_guided(I,Ff,w,h,2,0.001), out=Float32Array.from(M);
+  for(let i=0;i<n;i++){ const fw=Math.min(1,Math.max(0,(thr+0.1-P[i])/0.1)); out[i]=M[i]*(1-G[i]*fw); }
+  return out;
+}
 /* 人像輪廓 AI 偶爾漏掉人身上的東西（掛在肩上的外套、包包、深色毛衣）：
    從輪廓往外找「跟人一樣遠」而且連著人的地方（不超過畫面 7%），補進輪廓；邊緣用照片導引柔化。
    v7.8：只補「顏色跟接觸到的那段衣服接得上」或「AI 本來就覺得有點像人（M≥0.08）」的點
@@ -363,7 +399,7 @@ function _lensBase(photo){
       bv.sort((a,b)=>a-b); const bm=bv.length?bv[bv.length>>1]:0; let bad=0;
       for(const v of pv) if(v<bm) bad++;
       if(bad>pv.length*0.08) M=null;
-      else M=_lensMatteExtend(M,P,I,w,h,pv,rgb); }
+      else{ M=_lensMatteFar(M,P,I,w,h,pv,rgb); M=_lensMatteExtend(M,P,I,w,h,pv,rgb); } }
   }
   /* 先讓邊緣貼齊照片（加權中位數），再用很小的導向濾波去掉鋸齒 */
   const snapped=_lensSnap(rgb,P,w,h,2,M);

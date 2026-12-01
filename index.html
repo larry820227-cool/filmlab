@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#faf3e6">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" href="icon-192.png">
@@ -13,7 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
 <script src="jszip.min.js"></script>
 <script src="engine.js?v=69"></script>
-<script src="lens.js?v=7"></script>
+<script src="lens.js?v=8"></script>
 <style>
   :root{
     --body:#faf3e6; --panel:#fffaf0; --panel-2:#f1e5cf; --line:#dcc9a8;
@@ -558,13 +558,15 @@
     .mobile-tabbar.fade-l{-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%);mask-image:linear-gradient(90deg,transparent,#000 12%)}
     .mobile-tabbar.fade-l.fade-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
   }
+  /* ══ v7.9 不讓整頁被兩指放大：iPhone 上兩指捏照片會把整個網頁放大，上方按鈕和下方分頁列被擠出畫面、縮圖變很大 ══ */
+  html,body{touch-action:pan-x pan-y}
 </style>
 </head>
 <body>
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v7.8</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v7.9</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY</div>
 </header>
 
@@ -857,7 +859,7 @@
 
 <script>
 /* ════════════════════════════════════════
-   FILM LAB v7.8 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
+   FILM LAB v7.9 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
    新增：日期戳章(7段顯示) / 漏光(種子隨機) /
    底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
 ════════════════════════════════════════ */
@@ -1612,6 +1614,12 @@ dlAll.onclick=async()=>{
 
 /* ── 手機分頁切換：底部抽屜式面板 ── */
 let currentMobileTab = null;
+/* v7.9 不讓整頁被兩指放大／連點放大（iOS Safari 不理 user-scalable=no，要擋 gesture 事件和兩指 touchmove） */
+(function(){
+  const stop=e=>{ e.preventDefault(); };
+  ['gesturestart','gesturechange','gestureend'].forEach(t=>document.addEventListener(t,stop,{passive:false}));
+  document.addEventListener('touchmove',e=>{ if(e.touches.length>1) e.preventDefault(); },{passive:false});
+})();
 function initMobileTabs(){
   const bar=$('mobileTabbar');
   const panel=document.querySelector('.panel');
