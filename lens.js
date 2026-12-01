@@ -307,20 +307,33 @@ function _lensSnap(rgb,P,w,h,iters,M){
   }
   return cur;
 }
-/* 人像輪廓 AI 偶爾漏掉人身上的東西（掛在肩上的外套、包包）：
-   從輪廓往外找「跟人一樣遠」而且連著人的地方（不超過畫面 7%），補進輪廓；邊緣用照片導引柔化 */
-function _lensMatteExtend(M,P,I,w,h,pv){
+/* 人像輪廓 AI 偶爾漏掉人身上的東西（掛在肩上的外套、包包、深色毛衣）：
+   從輪廓往外找「跟人一樣遠」而且連著人的地方（不超過畫面 7%），補進輪廓；邊緣用照片導引柔化。
+   v7.8：只補「顏色跟接觸到的那段衣服接得上」或「AI 本來就覺得有點像人（M≥0.08）」的點
+   → 人旁邊同樣近的樹叢、矮牆、地面不會被當成人（它們跟衣服顏色接不上，AI 也給 0） */
+const LENS_EXT_TOL=60;
+function _lensMatteExtend(M,P,I,w,h,pv,rgb){
   pv=Float32Array.from(pv).sort();
   const lo=pv[Math.floor(pv.length*0.1)]-0.02, R=Math.round(Math.max(w,h)*0.07), n=w*h;
-  const dist=new Int16Array(n).fill(-1), q=new Int32Array(n); let qh=0, qt=0;
-  for(let i=0;i<n;i++) if(M[i]>0.5){ dist[i]=0; q[qt++]=i; }
+  /* 顏色：候選點用 5×5 平均（樹葉的紋理不會害它忽然很像）；人那邊只平均確定是人（M>0.9）的點（邊上混到背景色不算） */
+  const ch=[0,1,2].map(k=>{ const a=new Float32Array(n); for(let i=0;i<n;i++) a[i]=rgb[i*4+k]; return a; });
+  const Cb=ch.map(a=>_boxMean(a,w,h,2));
+  const In=new Float32Array(n); for(let i=0;i<n;i++) In[i]=M[i]>0.9?1:0;
+  const inB=_boxMean(In,w,h,4), Cp=ch.map(a=>{ const t=new Float32Array(n); for(let i=0;i<n;i++) t[i]=a[i]*In[i]; return _boxMean(t,w,h,4); });
+  const dist=new Int16Array(n).fill(-1), seed=new Int32Array(n).fill(-1), q=new Int32Array(n); let qh=0, qt=0;
+  for(let i=0;i<n;i++) if(M[i]>0.5){ dist[i]=0; seed[i]=i; q[qt++]=i; }
+  const sc=new Float32Array(n*3).fill(-1);
+  const seedCol=s=>{ if(sc[s*3]<0){ const b=inB[s];
+      if(b>0.01) for(let k=0;k<3;k++) sc[s*3+k]=Cp[k][s]/b; else for(let k=0;k<3;k++) sc[s*3+k]=Cb[k][s]; } return s*3; };
+  const ok=(j,s)=>{ if(dist[j]>=0||P[j]<lo) return false; if(M[j]>=0.08) return true;
+    const o=seedCol(s); return Math.abs(Cb[0][j]-sc[o])+Math.abs(Cb[1][j]-sc[o+1])+Math.abs(Cb[2][j]-sc[o+2])<LENS_EXT_TOL; };
   while(qh<qt){
     const i=q[qh++], d=dist[i]; if(d>=R) continue;
-    const x=i%w, y=(i-x)/w;
-    if(x>0&&dist[i-1]<0&&P[i-1]>=lo){ dist[i-1]=d+1; q[qt++]=i-1; }
-    if(x<w-1&&dist[i+1]<0&&P[i+1]>=lo){ dist[i+1]=d+1; q[qt++]=i+1; }
-    if(y>0&&dist[i-w]<0&&P[i-w]>=lo){ dist[i-w]=d+1; q[qt++]=i-w; }
-    if(y<h-1&&dist[i+w]<0&&P[i+w]>=lo){ dist[i+w]=d+1; q[qt++]=i+w; }
+    const x=i%w, y=(i-x)/w, s=seed[i];
+    if(x>0&&ok(i-1,s)){ dist[i-1]=d+1; seed[i-1]=s; q[qt++]=i-1; }
+    if(x<w-1&&ok(i+1,s)){ dist[i+1]=d+1; seed[i+1]=s; q[qt++]=i+1; }
+    if(y>0&&ok(i-w,s)){ dist[i-w]=d+1; seed[i-w]=s; q[qt++]=i-w; }
+    if(y<h-1&&ok(i+w,s)){ dist[i+w]=d+1; seed[i+w]=s; q[qt++]=i+w; }
   }
   const E=new Float32Array(n); let ne=0;
   for(let i=0;i<n;i++) if(dist[i]>0){ E[i]=1; ne++; }
@@ -350,7 +363,7 @@ function _lensBase(photo){
       bv.sort((a,b)=>a-b); const bm=bv.length?bv[bv.length>>1]:0; let bad=0;
       for(const v of pv) if(v<bm) bad++;
       if(bad>pv.length*0.08) M=null;
-      else M=_lensMatteExtend(M,P,I,w,h,pv); }
+      else M=_lensMatteExtend(M,P,I,w,h,pv,rgb); }
   }
   /* 先讓邊緣貼齊照片（加權中位數），再用很小的導向濾波去掉鋸齒 */
   const snapped=_lensSnap(rgb,P,w,h,2,M);
