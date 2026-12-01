@@ -424,6 +424,8 @@ uniform float rmax, nS, blade, cat, ca, rim, dA;
 const float ENC=64.0;
 const float LENS_EMAX=17.0;
 float C(vec2 t){ vec4 c=texture2D(coc,t); return ((c.r*65280.0+c.g*255.0)/65535.0-0.5)*2.0*ENC; }
+/* 人像模式：人後面「補出來的背景」只是猜的平均色 → 取樣權重壓很低，旁邊的背景只用真的背景來糊（不然人外圍會有一圈白邊） */
+float KN(vec2 t){ return mix(0.02,1.0,texture2D(coc,t).b); }
 /* 顏色＝線性光（亮處已還原），16 位元平方根編碼分兩張圖存 */
 vec3 E(vec2 t){ vec3 v=(texture2D(colH,t).rgb*65280.0+texture2D(colL,t).rgb*255.0)/65535.0; return v*v*LENS_EMAX; }
 float aper(vec2 u, vec2 pos){
@@ -442,7 +444,7 @@ void main(){
   vec2 p=uv*res;
   float c0=C(uv), a0=abs(c0);
   vec3 cen=E(uv);
-  float w0=1.0/max(3.14159*a0*a0,1.0);
+  float w0=KN(uv)/max(3.14159*a0*a0,1.0);
   vec3 acc=cen*w0, ws=vec3(w0);
   float rot=fract(sin(dot(floor(p),vec2(12.9898,78.233)))*43758.5453)*6.2831853;
   for(int i=0;i<600;i++){
@@ -461,7 +463,7 @@ void main(){
     float k=aq;
     vec3 sc= cq>0.0 ? vec3(1.0-ca,1.0,1.0-ca) : vec3(1.0,1.0-ca,1.0);
     vec3 cov=clamp((sc-d)*k+0.5,0.0,1.0);
-    float wa=dA/max(3.14159*aq*aq,1.0)*(1.0+rim*pow(min(d,1.0),6.0));
+    float wa=dA/max(3.14159*aq*aq,1.0)*(1.0+rim*pow(min(d,1.0),6.0))*KN(t);
     vec3 cl=E(t);
     acc+=cl*cov*wa; ws+=cov*wa;
   }
@@ -503,14 +505,14 @@ for(let i=0;i<4096;i++) _L2S[i]=Math.round(Math.pow(i/4095,1/2.2)*255);
    e = l/(1−0.94m)（m＝最亮的色版，最多 16.7 倍）；反過來 l = e/(1+0.94m_e)，清楚的地方來回一次完全不變 */
 function _lensExpandK(m){ return 1/Math.max(1-0.94*m,0.06); }
 /* 沒有 WebGL 時的 CPU 版本（同一套算法，取樣少一點） */
-function _lensBokehCPU(w,h,L,coc,T,rmax,nS){
+function _lensBokehCPU(w,h,L,coc,T,rmax,nS,kn){
   const out=new Uint8ClampedArray(w*h*4);
   const dA=Math.PI*rmax*rmax/nS, diag=Math.hypot(w,h), seg=2*Math.PI/7;
   const ox=new Float32Array(nS), oy=new Float32Array(nS), orr=new Float32Array(nS);
   for(let i=0;i<nS;i++){ const fi=i+0.5, r=rmax*Math.sqrt(fi/nS), th=fi*2.3999632; ox[i]=Math.cos(th)*r; oy[i]=Math.sin(th)*r; orr[i]=r; }
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){
     const ci=y*w+x, c0=coc[ci], a0=Math.abs(c0);
-    const w0=1/Math.max(Math.PI*a0*a0,1);
+    const w0=(kn?0.02+0.98*kn[ci]:1)/Math.max(Math.PI*a0*a0,1);
     let ar=L[ci*3]*w0, ag=L[ci*3+1]*w0, ab=L[ci*3+2]*w0, wr=w0, wg=w0, wb=w0;
     if(a0>=0.5 || rmax>=1){
       for(let i=0;i<nS;i++){
@@ -528,7 +530,7 @@ function _lensBokehCPU(w,h,L,coc,T,rmax,nS){
         const sR=cq>0?1-T.ca:1, sG=cq>0?1:1-T.ca;
         const cR=Math.min(1,Math.max(0,(sR-d)*aq+0.5)), cG=Math.min(1,Math.max(0,(sG-d)*aq+0.5));
         if(cR<=0&&cG<=0) continue;
-        const wa=dA/Math.max(Math.PI*aq*aq,1)*(1+T.rim*Math.pow(Math.min(d,1),6));
+        const wa=dA/Math.max(Math.PI*aq*aq,1)*(1+T.rim*Math.pow(Math.min(d,1),6))*(kn?0.02+0.98*kn[qi]:1);
         ar+=L[qi*3]*cR*wa; ag+=L[qi*3+1]*cG*wa; ab+=L[qi*3+2]*cR*wa; wr+=cR*wa; wg+=cG*wa; wb+=cR*wa;
       }
     }
@@ -630,11 +632,11 @@ function _lensBokeh(photo,fast){
   /* 人像模式（單人照、對焦在人身上）：像手機人像模式那樣分兩層
      背景層＝把人摳掉、用周圍的背景補起來再模糊 → 人的亮邊（逆光髮絲）不會被擴散成一圈白暈，人後面的背景也糊得自然
      人＝整個保持清楚，最後照輪廓疊回去（頭髮細毛半透明） */
-  let LIN=lb.lin;
+  let LIN=lb.lin, known=null;
   if(pf){
     const M=lb.M, n=w*h, hole=new Float32Array(n);
     for(let i=0;i<n;i++) hole[i]=M[i]>0.03?1:0;
-    const hb=_boxMean(hole,w,h,Math.max(2,Math.round(Math.max(w,h)/200))), known=new Float32Array(n);
+    const hb=_boxMean(hole,w,h,Math.max(2,Math.round(Math.max(w,h)/200))); known=new Float32Array(n);
     for(let i=0;i<n;i++) known[i]=hb[i]>0.001?0:1;
     coc=_pushPull(coc,1,known,w,h);
     /* 補洞要在「還沒做亮處還原」的亮度上做，補完再還原：逆光的髮絲邊很亮，還原後是十幾倍 → 直接拿來補，補出來的背景會整片發亮 */
@@ -648,6 +650,11 @@ function _lensBokeh(photo,fast){
   const sc=Math.min(1,(fast?LENS_LAYER_R_FAST:LENS_LAYER_R)/Math.max(1,amax));
   const lw=Math.max(8,Math.round(w*sc)), lh=Math.max(8,Math.round(h*sc)), kx=w/lw, ky=h/lh;
   const lc=new Float32Array(lw*lh); let lmax=0;
+  /* 散景層每格有幾成是真的背景（人像模式才有；其他情況全是 1） */
+  let lk=null;
+  if(known){ lk=new Float32Array(lw*lh); const cn=new Float32Array(lw*lh);
+    for(let y=0;y<h;y++){ const ty=Math.min(lh-1,Math.floor(y*lh/h)); for(let x=0;x<w;x++){ const t=ty*lw+Math.min(lw-1,Math.floor(x*lw/w)); lk[t]+=known[y*w+x]; cn[t]++; } }
+    for(let i=0;i<lw*lh;i++) lk[i]=cn[i]?lk[i]/cn[i]:1; }
   for(let y=0;y<lh;y++) for(let x=0;x<lw;x++){
     const v=coc[Math.min(h-1,Math.floor((y+0.5)*ky))*w+Math.min(w-1,Math.floor((x+0.5)*kx))]*sc;
     lc[y*lw+x]=v; if(Math.abs(v)>lmax) lmax=Math.abs(v);
@@ -658,7 +665,7 @@ function _lensBokeh(photo,fast){
   { const cn=new Float32Array(lw*lh), a3=new Float32Array(lw*lh*3), an=new Float32Array(lw*lh);
     for(let y=0;y<h;y++){ const ty=Math.min(lh-1,Math.floor(y*lh/h));
       for(let x=0;x<w;x++){ const tx=Math.min(lw-1,Math.floor(x*lw/w)), i=y*w+x, t=ty*lw+tx;
-        const dc=coc[i]*sc-lc[t], wt=1/(1+dc*dc);
+        const dc=coc[i]*sc-lc[t], wt=(known?0.02+0.98*known[i]:1)/(1+dc*dc);   /* 人像模式：補出來的顏色幾乎不算，交界格只用真的背景 */
         lf[t*3]+=LIN[i*3]*wt; lf[t*3+1]+=LIN[i*3+1]*wt; lf[t*3+2]+=LIN[i*3+2]*wt; cn[t]+=wt;
         a3[t*3]+=LIN[i*3]; a3[t*3+1]+=LIN[i*3+1]; a3[t*3+2]+=LIN[i*3+2]; an[t]++; } }
     for(let i=0;i<lw*lh;i++){
@@ -686,7 +693,7 @@ function _lensBokeh(photo,fast){
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,G.tColL);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,lw,lh,0,gl.RGBA,gl.UNSIGNED_BYTE,lo);
       const enc=new Uint8Array(lw*lh*4);
-      for(let i=0;i<lw*lh;i++){ const v=Math.round((lc[i]/64/2+0.5)*65535); enc[i*4]=v>>8; enc[i*4+1]=v&255; enc[i*4+3]=255; }
+      for(let i=0;i<lw*lh;i++){ const v=Math.round((lc[i]/64/2+0.5)*65535); enc[i*4]=v>>8; enc[i*4+1]=v&255; enc[i*4+2]=lk?Math.round(lk[i]*255):255; enc[i*4+3]=255; }
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,G.tCoc);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,lw,lh,0,gl.RGBA,gl.UNSIGNED_BYTE,enc);
       const nS=Math.round(Math.min(600,Math.max(24,Math.PI*rmax*rmax/1.2)));
@@ -704,7 +711,7 @@ function _lensBokeh(photo,fast){
   }
   if(!px){
     const nS=Math.round(Math.min(160,Math.max(24,Math.PI*rmax*rmax/4)));
-    const lo=_lensBokehCPU(lw,lh,lf,lc,T,rmax,nS);
+    const lo=_lensBokehCPU(lw,lh,lf,lc,T,rmax,nS,lk);
     _lensDenoise(lo,lc,lw,lh);
     const c3=document.createElement('canvas'); c3.width=lw; c3.height=lh;
     c3.getContext('2d').putImageData(new ImageData(lo,lw,lh),0,0);
