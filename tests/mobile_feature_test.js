@@ -109,6 +109,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await settle();
   /* 灰塵/漏光的位置跟著照片的亂數種子走：固定下來，「拉到最大差多少」才不會每次跑都不一樣 */
   await page.evaluate(() => photos.forEach(p => p.seed = 1)); await settle();
+  const o0 = await page.evaluate(() => ({ film: curSettings().filmId, noop: isNoOp(curSettings()), strip: getComputedStyle(strip).display, rm: getComputedStyle($('photoRm')).display, label: $('activeTagName').textContent }));
+  ok(o0.film === 'none' && o0.noop && o0.label === '原圖', `新照片先保留原圖、不套濾鏡（${o0.film}／${o0.label}）`);
+  ok(o0.strip === 'block' && o0.rm === 'flex', `兩張照片：有縮圖列可以切換、照片右上角有 ✕（縮圖列 ${o0.strip}、✕ ${o0.rm}）`);
   const info = await page.evaluate(() => ({ films: allFilms().length, luts: LUTS.length, gpu: GPU.ok, cv: [cv.width, cv.height] }));
   console.log(`濾鏡 ${info.films} 支（LUT ${info.luts}）· GPU ${info.gpu} · 預覽 ${info.cv}`);
 
@@ -389,9 +392,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ok(noop.same, '濾鏡強度 0＋沒調整 → 下載直接給原始檔（不重壓縮）');
 
   /* ════ 11. 移除照片／加入更多 ════ */
-  const rm = await page.evaluate(async () => { document.querySelectorAll('.thumb .rm')[1].click(); await __T.settle(); return photos.length; });
-  ok(rm === 1, '縮圖 ✕ 移除照片');
-  ok(await page.evaluate(() => { let c = 0; const o = fileInput.click; fileInput.click = () => c++; $('addMore').click(); document.querySelector('.thumb-add').click(); fileInput.click = o; return c === 2; }), '「加入更多照片」和縮圖列「＋」都會開選照片');
+  const rm = await page.evaluate(async () => { selectPhoto(0); await __T.settle(); const adj = !isNoOp(curSettings()); let asked = 0; const oc = window.confirm; window.confirm = () => (asked++, true); $('photoRm').click(); window.confirm = oc; await __T.settle(); return { n: photos.length, asked, adj, strip: getComputedStyle(strip).display }; });
+  ok(rm.adj && rm.n === 1 && rm.asked === 1 && rm.strip === 'none', `照片右上角 ✕ 移除照片（有調整過先問一聲：問了 ${rm.asked} 次）→ 剩 ${rm.n} 張、縮圖列 ${rm.strip}`);
+  ok(await page.evaluate(() => { let c = 0; const o = fileInput.click; fileInput.click = () => c++; $('addMore').click(); $('topAdd').click(); fileInput.click = o; return c === 2; }), '「加入更多照片」和上方「＋」都會開選照片');
 
   console.log(errs.length ? '頁面錯誤：\n  ' + errs.join('\n  ') : '頁面沒有錯誤');
   if (errs.length) fails++;

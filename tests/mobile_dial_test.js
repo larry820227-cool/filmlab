@@ -51,7 +51,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   });
   ok(L.tab === 'film', '加入照片 → 工具區自動打開（濾鏡）');
   ok(Math.abs((L.cTop - L.stTop) - (L.stBot - L.cBot)) < 8, `照片在可用空間置中（上 ${(L.cTop - L.stTop).toFixed(0)} / 下 ${(L.stBot - L.cBot).toFixed(0)}）`);
-  ok(L.sTop >= L.stBot - 1 && L.sBot <= L.pTop + 1, `縮圖列在照片和工具區中間（照片區底 ${L.stBot.toFixed(0)}、縮圖 ${L.sTop.toFixed(0)}–${L.sBot.toFixed(0)}、工具區頂 ${L.pTop.toFixed(0)}）`);
+  ok(L.sBot - L.sTop === 0 && L.stBot <= L.pTop + 1, `只有一張：沒有縮圖列，照片區底 ${L.stBot.toFixed(0)} 貼著工具區頂 ${L.pTop.toFixed(0)}`);
   ok(L.tools === 'none', '不再顯示「全選／全不選」');
   await page.screenshot({ path: SHOTS + '/d0_橫式_濾鏡.png' });
   await tap('#mobileTabbar button[data-tab="film"]');

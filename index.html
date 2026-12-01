@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
 <script src="jszip.min.js"></script>
-<script src="engine.js?v=68"></script>
+<script src="engine.js?v=69"></script>
 <script src="lens.js?v=5"></script>
 <style>
   :root{
@@ -533,6 +533,17 @@
     #lensAF{flex:0 0 auto;white-space:nowrap;padding:7px 12px;font-size:12.5px}
     .lens-hint{font-size:11.5px}
   }
+  /* ══ v7.6 照片右上角 ✕、縮圖列只在兩張以上出現（縮圖放大、不放 ✕/＋） ══ */
+  #photoRm{position:absolute;display:none;z-index:7;width:30px;height:30px;padding:0;border:none;border-radius:50%;
+    align-items:center;justify-content:center;background:rgba(20,16,12,.55);color:#fff;font-size:14px;line-height:1;cursor:pointer;
+    -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);-webkit-tap-highlight-color:transparent}
+  body.mask-editing #photoRm, body.comparing #photoRm{display:none!important}
+  .film[data-id="none"] .body::before{background:transparent;border:2px dashed var(--ink-dim);box-sizing:border-box}
+  @media all{
+    .thumb{width:50px;height:38px;border-radius:8px}
+    .thumb .rm, .thumb-add{display:none!important}
+    .thumb .ck{width:16px;height:16px;top:2px;left:2px}
+  }
   /* ══ v7.5 底部分頁列：按鈕放大、可左右滑；點到的分頁自動滑到中間，兩邊淡出表示還有 ══ */
   :root{--tab-h:calc(58px + max(4px, env(safe-area-inset-bottom,0px) - 12px))}
   @media all{
@@ -553,7 +564,7 @@
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v7.5</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v7.6</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY</div>
 </header>
 
@@ -569,6 +580,7 @@
         <canvas id="cv"></canvas>
         <canvas id="maskOv"></canvas>
         <div id="lensMark"></div>
+        <button id="photoRm" type="button" title="移除這張照片">✕</button>
         <div class="orig-badge" id="origBadge">ORIGINAL</div>
       </div>
       <div class="stage-tools">
@@ -800,6 +812,7 @@
 <div class="active-tag-bar" id="activeTagBar">
   <div class="tag-name" id="activeTagName">—</div>
   <div class="top-actions">
+    <button id="topAdd" title="加照片">＋</button>
     <button id="topCompare" title="對比原圖">⇆</button>
     <button id="topGallery" title="濾鏡總覽">▦</button>
   </div>
@@ -844,7 +857,7 @@
 
 <script>
 /* ════════════════════════════════════════
-   FILM LAB v7.5 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
+   FILM LAB v7.6 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
    新增：日期戳章(7段顯示) / 漏光(種子隨機) /
    底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
 ════════════════════════════════════════ */
@@ -889,7 +902,7 @@ function gpuBadge(){
 FL_HOOKS.gpuLost=ctxLost=>{ gpuBadge(); if(ctxLost) queueRender(); };
 
 
-let panelSettings = makeSettings('okinawa');
+let panelSettings = makeSettings('none');   /* v7.6 新照片先是原圖，不套濾鏡 */
 
 function cur(){ return currentIdx>=0 ? photos[currentIdx] : null; }
 function curSettings(){ return cur() ? cur().settings : panelSettings; }
@@ -1092,7 +1105,7 @@ function renderFilms(){
   const visibleLuts = currentLutCategory
     ? LUTS.filter(l => l.category === currentLutCategory)
     : LUTS;
-  const list = [...PRESETS, ...visibleLuts];
+  const list = [ORIGINAL_FILM, ...PRESETS, ...visibleLuts];
 
   /* 分類選擇器 */
   if(LUT_CATEGORIES.length){
@@ -1229,9 +1242,7 @@ function addFiles(fileList){
     const url=URL.createObjectURL(f);
     const img=new Image();
     img.onload=()=>{
-      const st=JSON.parse(JSON.stringify(curSettings()));
-      st.crop=defaultCrop();   // 構圖不繼承
-      if(st.lens){ st.lens.fx=null; st.lens.fy=null; }   // 鏡頭對焦點不繼承（光圈、距離照舊）
+      const st=makeSettings('none');   // v7.6 每張新照片都先保留原圖（不繼承上一張的濾鏡；要同一套用「套用到其他照片」）
       photos.push({file:f,img,name:f.name,url,checked:false,seed:(Math.random()*1e9)|0,settings:st});
       loaded++;
       if(loaded===files.length){
@@ -1244,12 +1255,12 @@ function addFiles(fileList){
 }
 
 function stColor(st){
-  if(st.opts.strength===0)return '#555';
+  if(filmNeutral(st))return '#555';
   const f=findFilm(st.filmId);
   return f?f.stripe:'#555';
 }
 function stLabel(st){
-  if(st.opts.strength===0)return '原圖';
+  if(filmNeutral(st))return '原圖';
   const f=findFilm(st.filmId);
   return f?f.name:'—';
 }
@@ -1272,7 +1283,9 @@ function rebuildStrip(){
   add.onclick=()=>fileInput.click();
   strip.appendChild(add);
   const has=photos.length>0;
-  strip.style.display=has?'block':'none';
+  /* v7.6 只有一張照片時不顯示縮圖列（✕ 在照片右上角、＋ 在上方按鈕列）；兩張以上才需要切換 */
+  strip.style.display=photos.length>1?'block':'none';
+  placePhotoRm();
   stripTools.style.display=has?'flex':'none';
   dlAll.disabled=!has;
   if($('shareOne'))$('shareOne').disabled=!has;
@@ -1295,6 +1308,20 @@ function updateCkCount(){
 $('ckAll').onclick=()=>{photos.forEach(p=>p.checked=true);rebuildStrip();};
 $('ckNone').onclick=()=>{photos.forEach(p=>p.checked=false);rebuildStrip();};
 
+/* v7.6 照片右上角的 ✕：貼齊照片（#cvBox 可能比照片大） */
+function placePhotoRm(){
+  const b=$('photoRm'); if(!b) return;
+  const show=photos.length>0 && cv.clientWidth>0;
+  b.style.display=show?'flex':'none'; if(!show) return;
+  b.style.left=(cv.offsetLeft+cv.clientWidth-b.offsetWidth-8)+'px';
+  b.style.top=(cv.offsetTop+8)+'px';
+}
+$('photoRm').onclick=e=>{ e.stopPropagation(); if(currentIdx<0) return;
+  const p=photos[currentIdx];
+  if(!isNoOp(p.settings) && !confirm('移除這張照片？（這張的調整會一起清掉）')) return;
+  removePhoto(currentIdx); };
+['pointerdown','touchstart','mousedown'].forEach(t=>$('photoRm').addEventListener(t,e=>e.stopPropagation(),{passive:true}));
+if(window.ResizeObserver) new ResizeObserver(()=>placePhotoRm()).observe(cv);
 function removePhoto(i){
   URL.revokeObjectURL(photos[i].url);
   photos.splice(i,1);
@@ -1391,6 +1418,7 @@ function render(){
 $('compareBtn').onclick=()=>{
   compareOn=!compareOn;
   $('compareBtn').classList.toggle('on',compareOn);
+  document.body.classList.toggle('comparing',compareOn);
   $('hintText').textContent=compareOn
     ?'拖動白線比較｜左＝原圖・右＝成品（對比模式下暫不顯示邊框）'
     :'按住照片對照原圖 · 每張照片有自己的濾鏡設定';
@@ -1646,6 +1674,8 @@ function initMobileTabs(){
   if(topCompare) topCompare.onclick=()=>{ $('compareBtn').click(); };
   const topGallery=$('topGallery');
   if(topGallery) topGallery.onclick=()=>{ $('galleryBtn').click(); };
+  const topAdd=$('topAdd');
+  if(topAdd) topAdd.onclick=()=>fileInput.click();
 }
 
 /* 更新頂端狀態列顯示 */

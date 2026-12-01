@@ -68,8 +68,11 @@ const PRESETS = [
     shadowTint:[0,0,0], highTint:[0,0,0], wb:[1,1,1], bw:true, redFilter:true,
     sliders:{ fade:12, bloom:15, soft:5, grain:45, dust:20, vig:20, contrast:8 } },
 ];
+/* v7.6「原圖」：不套任何底片色（曲線、飽和、色偏、顆粒、暗角全部是 0），曝光/對比等手動調整照樣有用。新照片預設用它 */
+const ORIGINAL_FILM = { type:'preset', id:'none', name:'原圖', desc:'不套濾鏡', stripe:'#8f8a80',
+  curve:[[0,0],[255,255]], linear:true, baseSat:1, shadowTint:[0,0,0], highTint:[0,0,0], wb:[1,1,1], sliders:{ grain:0, vig:0 } };
 const LUTS = [];
-function allFilms(){ return [...PRESETS, ...LUTS]; }
+function allFilms(){ return [ORIGINAL_FILM, ...PRESETS, ...LUTS]; }
 function findFilm(id){ return allFilms().find(f=>f.id===id); }
 
 /* ── 種子隨機（漏光/灰塵位置固定，不會調滑桿就亂跳） ── */
@@ -776,7 +779,7 @@ function buildLUTs(p,o){
   const xs=p.curve.map(q=>q[0]),ys=p.curve.map(q=>q[1]);
   for(let x=0;x<256;x++){
     let i=0;while(i<xs.length-2&&x>xs[i+1])i++;
-    const t=(x-xs[i])/(xs[i+1]-xs[i]),tt=t*t*(3-2*t);
+    const t=(x-xs[i])/(xs[i+1]-xs[i]),tt=p.linear?t:t*t*(3-2*t);   /* 原圖：直線，不是 S 曲線 */
     curve[x]=ys[i]+(ys[i+1]-ys[i])*tt;
   }
   const gain=Math.pow(2,o.exp/100);
@@ -1279,8 +1282,13 @@ function prepareSource(photo,maxSide,drawImg){
 }
 
 /* ── 輸出 ── */
+/* 底片色這一段有沒有作用：強度 0，或「原圖」而且所有滑桿都在 0 */
+function filmNeutral(st){
+  const o=st.opts; if(o.strength===0) return true;
+  return st.filmId==='none' && [...BASIC,...FILM].every(s=>s.id==='strength'||!+o[s.id]);
+}
 function isNoOp(st){
-  return st.opts.strength===0 && gradeNeutral(st.grade) && st.deco.frame==='none' && !st.deco.dateOn
+  return filmNeutral(st) && gradeNeutral(st.grade) && st.deco.frame==='none' && !st.deco.dateOn
     && st.crop.aspect==='orig' && st.crop.angle===0 && st.crop.rot90===0 && !masksActive(st.masks)
     && !(st.lens && st.lens.f>0);
 }

@@ -1,8 +1,8 @@
 /* 電腦版 /filmlab/pro/ 的 Service Worker（scope 只有 /pro/，手機版不受影響）
    之後 RAW（libraw-wasm）需要的 COOP/COEP 標頭會加在這裡
    ⚠ 每次發版 CACHE 加一；engine.js 改了，ASSETS 裡的 ?v= 也要跟 index.html 一致 */
-const CACHE='filmlab-pro-v72';
-const ASSETS=['./','./index.html','./manifest.json','../engine.js?v=68','../lens.js?v=5','../lens-worker.js?v=1','../jszip.min.js','../icon-192.png','../icon-512.png'];
+const CACHE='filmlab-pro-v73';
+const ASSETS=['./','./index.html','./manifest.json','../engine.js?v=69','../lens.js?v=5','../lens-worker.js?v=1','../jszip.min.js','../icon-192.png','../icon-512.png'];
 const AI_CACHE='filmlab-ai-v1';   /* 不跟版本號，舊版清快取時不會刪到 */
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));
