@@ -13,7 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
 <script src="jszip.min.js"></script>
 <script src="engine.js?v=70"></script>
-<script src="lens.js?v=8"></script>
+<script src="lens.js?v=9"></script>
 <style>
   :root{
     --body:#faf3e6; --panel:#fffaf0; --panel-2:#f1e5cf; --line:#dcc9a8;
@@ -572,7 +572,7 @@
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v8.0</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v8.1</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY</div>
 </header>
 
@@ -865,7 +865,7 @@
 
 <script>
 /* ════════════════════════════════════════
-   FILM LAB v8.0 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
+   FILM LAB v8.1 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
    新增：日期戳章(7段顯示) / 漏光(種子隨機) /
    底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
 ════════════════════════════════════════ */
@@ -1452,8 +1452,9 @@ cv.addEventListener('pointerdown',e=>{
   }
 });
 window.addEventListener('pointermove',e=>{ if(draggingSplit)moveSplit(e); });
-window.addEventListener('pointerup',()=>{ clearTimeout(zHold); zHold=0; draggingSplit=false; if(!compareOn)showOriginal(false); });
-cv.addEventListener('pointerleave',()=>{ if(!compareOn)showOriginal(false); });
+/* v8.1 只有真的顯示了原圖才要重畫（原本畫面上任何地方點一下都會整張重算一次，連點兩下會被拖慢） */
+window.addEventListener('pointerup',()=>{ clearTimeout(zHold); zHold=0; draggingSplit=false; if(!compareOn && zOrigOn)showOriginal(false); });
+cv.addEventListener('pointerleave',()=>{ if(!compareOn && zOrigOn)showOriginal(false); });
 function moveSplit(e){
   const rect=cv.getBoundingClientRect();
   splitRatio=Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width));
@@ -1543,32 +1544,45 @@ function zHiFor(p,frameOn){
   zHiQueue(); return null;
 }
 function zHiQueue(){ clearTimeout(zHiT); zHiT=setTimeout(zHiRun,350); }
-function zHiRun(){
+/* 分段算、每段之間讓手指事件先處理：鏡頭＋效果一口氣算要 0.5～1 秒，整個 App 會卡住（點按鈕要等算完才反應）
+   → 原圖／鏡頭／讀像素／效果 四段，中間停一下；只要開始拖、捏、回原大小、換照片就直接放棄，等手停了再重算 */
+let zHiTok=0;
+async function zHiRun(){
   zHiT=0;
   const p=cur(); if(!p || !zOn() || !previewOriginalCanvas) return;
   if(interacting || zp || zHiBusy){ zHiQueue(); return; }
   const frameOn=zFrameOn(), k=zKey(p,frameOn);
   if(zHi && zHi.key===k) return;
+  const tok=++zHiTok;
+  const live=()=>tok===zHiTok && zOn() && !zp && !(zpan&&zpan.moved) && p===cur();
+  const step=async()=>{ await new Promise(r=>setTimeout(r,16)); if(!live()) throw 'stop'; };
   zHiBusy=true; zTag();
-  setTimeout(()=>{   /* 先讓「細節載入中」畫出來 */
-    try{
-      const ok=zOKey(p);
-      const reuse=!!(zHi && zHi.okey===ok && zHi.orig);
-      zFree(reuse);   /* 舊的成品（和換了裁切的舊原圖）先放掉 */
-      const orig=reuse ? zHi.orig : prepareSource(p,ZHI);
-      let out=null;
-      /* 照片本身沒比預覽大多少就不用另外算 */
-      if(Math.max(orig.width,orig.height) > Math.max(previewOriginalCanvas.width,previewOriginalCanvas.height)*1.15){
-        let src=orig;
-        if(typeof lensApplySource==='function') src=lensApplySource(p,p.settings,orig,true)||orig;   /* 鏡頭：跟下載一樣不快取 */
-        const data=src.getContext('2d').getImageData(0,0,src.width,src.height);
-        out=pipeline(data,p.settings,p.seed,frameOn,src,{photo:p,frameNo:currentIdx+1,lensDone:true});
+  let out=null;
+  try{
+    await step();   /* 先讓「細節載入中」畫出來 */
+    const ok=zOKey(p);
+    const reuse=!!(zHi && zHi.okey===ok && zHi.orig);
+    zFree(reuse);   /* 舊的成品（和換了裁切的舊原圖）先放掉 */
+    const orig=reuse ? zHi.orig : prepareSource(p,ZHI);
+    zHi={key:'',okey:ok,orig,out:null};
+    /* 照片本身沒比預覽大多少就不用另外算 */
+    if(Math.max(orig.width,orig.height) > Math.max(previewOriginalCanvas.width,previewOriginalCanvas.height)*1.15){
+      let src=orig;
+      if(typeof lensApplySource==='function' && lensActive(p.settings)){
+        await step(); src=lensApplySource(p,p.settings,orig,true)||orig;   /* 鏡頭：跟下載一樣不快取 */
       }
-      if(p===cur() && zKey(p,zFrameOn())===k){ zHi={key:k,okey:ok,orig,out}; if(out && zOn()) queueRender(); }
-      else { if(out) out.width=0; zHi={key:'',okey:ok,orig,out:null}; zHiQueue(); }   /* 算的時候設定又改了：留原圖、成品重算 */
-    }catch(err){ console.warn('放大細節失敗',err); zHi={key:k,okey:'',orig:null,out:null}; }
+      await step(); const data=src.getContext('2d').getImageData(0,0,src.width,src.height);
+      await step(); out=pipeline(data,p.settings,p.seed,frameOn,src,{photo:p,frameNo:currentIdx+1,lensDone:true});
+    }
+    if(live() && zKey(p,zFrameOn())===k){ zHi={key:k,okey:ok,orig,out}; out=null; if(zHi.out) queueRender(); }
+    else if(zOn()) zHiQueue();   /* 算的時候設定又改了：留原圖、成品重算 */
+  }catch(err){
+    if(err!=='stop'){ console.warn('放大細節失敗',err); zHi={key:k,okey:'',orig:null,out:null}; }
+    else if(zOn() && p===cur()) zHiQueue();
+  }finally{
+    if(out) out.width=0;   /* 沒用上的成品馬上釋放 */
     zHiBusy=false; zTag();
-  },30);
+  }
 }
 /* 開始兩指放大：取消第一根手指已經開始的動作（看原圖、拉白線、畫筆、拖遮罩） */
 function zCancelOthers(){

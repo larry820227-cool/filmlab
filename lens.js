@@ -631,6 +631,10 @@ function _lensPersonFocus(photo,lb){
   return n>0 && s/n>0.5;
 }
 /* 補洞（push-pull）：known=1 的點保留，0 的點用周圍已知的值由近到遠平滑補起來；V 有 C 個通道 */
+/* 補洞（推拉法）：每一層「這格有幾成是真的資料」fW 乘 LENS_PP_K 當成用自己平均的比例，其餘用粗一層放大的
+   v8.1：2 → 32。原本 2 的時候，洞邊幾格要真的資料佔一半以上才用自己的 → 人外面那圈補出來的顏色大多來自很粗的層
+   （天空＋樹＋房子平均起來的灰白）→ 人像模式外圍一圈白霧。改 32：只要附近有一點真的背景就用它 → 補出來的顏色＝緊鄰的背景 */
+const LENS_PP_K=32;
 function _pushPull(V,C,known,w,h){
   const lv=[]; let cw=w, ch=h, P=new Float32Array(w*h*C), Wt=Float32Array.from(known);
   for(let i=0;i<w*h;i++) for(let c=0;c<C;c++) P[i*C+c]=V[i*C+c]*known[i];
@@ -648,7 +652,7 @@ function _pushPull(V,C,known,w,h){
     const {w:fw,h:fh,P:fP,Wt:fW}=lv[l], {w:uw,h:uh}=lv[l+1], G=new Float32Array(fw*fh*C);
     for(let y=0;y<fh;y++){ const v=Math.min(uh-1,Math.max(0,(y+0.5)/2-0.5)), y0=Math.floor(v), y1=Math.min(uh-1,y0+1), ty=v-y0;
       for(let x=0;x<fw;x++){ const u=Math.min(uw-1,Math.max(0,(x+0.5)/2-0.5)), x0=Math.floor(u), x1=Math.min(uw-1,x0+1), tx=u-x0, o=y*fw+x;
-        const a=Math.min(1,fW[o]*2);
+        const a=Math.min(1,fW[o]*LENS_PP_K);
         for(let c=0;c<C;c++){
           const up=(F[(y0*uw+x0)*C+c]*(1-tx)+F[(y0*uw+x1)*C+c]*tx)*(1-ty)+(F[(y1*uw+x0)*C+c]*(1-tx)+F[(y1*uw+x1)*C+c]*tx)*ty;
           G[o*C+c]=fW[o]>0 ? (fP[o*C+c]/fW[o])*a+up*(1-a) : up; } } }

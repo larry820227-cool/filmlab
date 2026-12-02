@@ -142,8 +142,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await dtap(cx, cy, () => Z.s > 1);
   z = await page.evaluate(() => Z.s);
   ok(Math.abs(z - 2.5) < 0.01, '點兩下放大 2.5 倍');
-  await tap('#zoomTag'); await wait(300);
-  ok(await page.evaluate(() => Z.s) === 1, '點左上角倍數也會回原大小');
+  await tap('#zoomTag');
+  ok(await page.waitForFunction('Z.s===1', { timeout: 1500 }).then(() => true, () => false), '點左上角倍數也會回原大小');
 
   /* 6. 沒放大時：一根手指按住還是看原圖、兩指捏不會閃原圖 */
   await touch('touchStart', [[cx, cy]]); await wait(250);
@@ -160,6 +160,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   /* 7. 鏡頭分頁：放大後點照片對焦，對到手指下面那一點 */
   await tap('#mobileTabbar button[data-tab="lens"]'); await settle();
   await page.evaluate(() => { curSettings().lens.f = 1.4; queueRender(); });
+  /* 等 AI 景深算好、第一次散景算完（第一次開鏡頭本來就要算幾秒，不算放大的事） */
+  await page.waitForFunction('cur().depth && cur()._lb && cur()._lb.bokeh', { timeout: 120000 }).catch(() => {});
   await settle();
   const lensOn = await page.evaluate(() => lensActive(curSettings()));
   if (lensOn) {
@@ -173,7 +175,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const fx0 = got[0];
     await pinch(r[0] + r[2] / 2, r[1] + r[3] / 2, 60, 90);
     ok(await page.evaluate(() => curSettings().lens.fx) === fx0, '兩指捏不會被當成點一下對焦');
-    await tap('#zoomTag'); await wait(300);
+    await settle();   /* 手停了、高解析度算到一半也要能馬上回原大小 */
+    await wait(450);
+    const tz = Date.now(); await tap('#zoomTag');
+    const back = await page.waitForFunction('Z.s===1', { timeout: 5000 }).then(() => true, () => false);
+    const dt = Date.now() - tz;
+    ok(back && dt < 1500, `鏡頭開著、放大後點左上角倍數 ${dt}ms 回原大小（高解析度分段算，不會卡住）`);
   } else ok(false, '鏡頭沒開起來（測不到對焦）');
 
   /* 8. 局部筆刷：一指塗一下接著第二指放大 → 那一筆取消，不會亂塗 */
@@ -196,7 +203,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await drag(r[0] + r[2] / 2, r[1] + r[3] / 2, 40, 10);
     const m2 = await page.evaluate(() => ({ n: curMask().strokes.length, tx: Z.tx, ov: [mkOv.width, mkOv.height] }));
     ok(m2.n === n0 + 1 && m2.tx === tx1, '放大後單指照樣是塗遮罩（照片不會跑）');
-    ok(m2.ov[0] > r[2] * 3, `放大時遮罩疊圖解析度跟著提高（${m2.ov.join('×')}）`);
+    ok(m2.ov[0] > r[2] * 3, `放大時遮罩疊圖解析度跟著提高（${m2.ov.join('×')}，照片寬 ${r[2]}）`);
     await page.screenshot({ path: path.join(SHOTS, 'zoom_mask.png') });
     await tap('#zoomTag'); await wait(300);
   } else ok(false, '新增筆刷遮罩失敗：' + made);
