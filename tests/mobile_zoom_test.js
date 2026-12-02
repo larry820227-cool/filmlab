@@ -142,8 +142,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await dtap(cx, cy, () => Z.s > 1);
   z = await page.evaluate(() => Z.s);
   ok(Math.abs(z - 2.5) < 0.01, '點兩下放大 2.5 倍');
+  /* 剛放大、高解析度還在算（右邊有「細節載入中」）就點：按鈕寬度不能變，不然手指會點空 */
+  const zb = await page.evaluate(() => [$('zoomTag').getBoundingClientRect().width, $('zoomTag').classList.contains('busy')]);
   await tap('#zoomTag');
-  ok(await page.waitForFunction('Z.s===1', { timeout: 1500 }).then(() => true, () => false), '點左上角倍數也會回原大小');
+  const zok = await page.waitForFunction('Z.s===1', { timeout: 1500 }).then(() => true, () => false);
+  ok(zok, `點左上角倍數也會回原大小（按鈕寬 ${Math.round(zb[0])}px${zb[1] ? '，點的時候正在載入細節' : ''}）`);
 
   /* 6. 沒放大時：一根手指按住還是看原圖、兩指捏不會閃原圖 */
   await touch('touchStart', [[cx, cy]]); await wait(250);
