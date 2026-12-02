@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
 <script src="jszip.min.js"></script>
-<script src="engine.js?v=69"></script>
+<script src="engine.js?v=70"></script>
 <script src="lens.js?v=8"></script>
 <style>
   :root{
@@ -560,13 +560,19 @@
   }
   /* ══ v7.9 不讓整頁被兩指放大：iPhone 上兩指捏照片會把整個網頁放大，上方按鈕和下方分頁列被擠出畫面、縮圖變很大 ══ */
   html,body{touch-action:pan-x pan-y}
+  /* ══ v8.0 照片自己的兩指放大：只放大照片（#cvBox），上下按鈕不動；照片區外面裁掉 ══ */
+  #cvBox{transform-origin:0 0;touch-action:none}
+  body.zoomed .stage{overflow:hidden}
+  body.zoomed #photoRm, body.zoomed .orig-badge{display:none!important}
+  #zoomTag{position:absolute;top:8px;left:10px;z-index:9;display:none;padding:5px 11px;border:none;border-radius:13px;
+    background:rgba(40,30,20,.72);color:#fff;font:12px var(--mono),monospace;cursor:pointer;-webkit-tap-highlight-color:transparent}
 </style>
 </head>
 <body>
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v7.9</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v8.0</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY</div>
 </header>
 
@@ -859,7 +865,7 @@
 
 <script>
 /* ════════════════════════════════════════
-   FILM LAB v7.9 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
+   FILM LAB v8.0 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
    新增：日期戳章(7段顯示) / 漏光(種子隨機) /
    底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
 ════════════════════════════════════════ */
@@ -1332,6 +1338,7 @@ function removePhoto(i){
   selectPhoto(Math.min(currentIdx,photos.length-1));
 }
 function selectPhoto(i){
+  if(i!==currentIdx){ Z.s=1; Z.tx=Z.ty=0; zApply(false); zFree(); }   /* v8.0 換照片回原大小 */
   currentIdx=i;
   refreshCurrentSource();
   drop.style.display='none';wrap.style.display='flex';dlOne.disabled=false;if($('shareOne'))$('shareOne').disabled=false;
@@ -1394,22 +1401,25 @@ function render(){
   const meta={photo:p,frameNo:currentIdx+1};
   if(low) meta.finishAt=[previewOriginalCanvas.width,previewOriginalCanvas.height];
   /* 編輯遮罩時不加邊框，照片上的控制點才對得上 */
-  const frameOn=!compareOn && !(typeof maskEditing==='function' && maskEditing()) && currentMobileTab!=='lens';   /* 鏡頭分頁要點照片對焦，不加邊框座標才對得上 */
+  const frameOn=zFrameOn();
   const t0=performance.now();
-  const out=low ? pipeline(previewLow,p.settings,p.seed,frameOn,previewLowCanvas,meta)
-                : pipeline(previewOriginal,p.settings,p.seed,frameOn,previewOriginalCanvas,meta);
+  const hi=(!low && !interacting) ? zHiFor(p,frameOn) : null;   /* v8.0 放大中：用高解析度的成品 */
+  const out=hi ? hi.out
+              : low ? pipeline(previewLow,p.settings,p.seed,frameOn,previewLowCanvas,meta)
+                    : pipeline(previewOriginal,p.settings,p.seed,frameOn,previewOriginalCanvas,meta);
   cv.width=out.width;cv.height=out.height;
   ctx.drawImage(out,0,0);
-  if(!low) _fullMs=performance.now()-t0;
+  if(!low && !hi) _fullMs=performance.now()-t0;
   if(compareOn){
+    const so=hi ? hi.orig : previewOriginalCanvas, u=cv.width/previewOriginalCanvas.width;
     const sx=Math.round(cv.width*splitRatio);
-    if(sx>0)ctx.drawImage(previewOriginalCanvas,0,0,sx,cv.height,0,0,sx,cv.height);
+    if(sx>0)ctx.drawImage(so,0,0,sx*so.width/cv.width,so.height,0,0,sx,cv.height);
     ctx.save();
-    ctx.strokeStyle='#fff';ctx.lineWidth=2;
+    ctx.strokeStyle='#fff';ctx.lineWidth=2*u;
     ctx.beginPath();ctx.moveTo(sx,0);ctx.lineTo(sx,cv.height);ctx.stroke();
     ctx.fillStyle='#fff';
-    ctx.beginPath();ctx.arc(sx,cv.height/2,12,0,7);ctx.fill();
-    ctx.fillStyle='#111';ctx.font='bold 12px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.beginPath();ctx.arc(sx,cv.height/2,12*u,0,7);ctx.fill();
+    ctx.fillStyle='#111';ctx.font='bold '+Math.round(12*u)+'px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
     ctx.fillText('⇆',sx,cv.height/2);
     ctx.restore();
   }
@@ -1428,15 +1438,21 @@ $('compareBtn').onclick=()=>{
 };
 let draggingSplit=false;
 cv.addEventListener('pointerdown',e=>{
+  if(zp) return;   /* v8.0 兩指放大中，不算按住（第二根手指早一步的 pointerdown 會在 touchstart 被 zCancelOthers 取消） */
   if(compareOn){
     draggingSplit=true;
     moveSplit(e);
   }else{
-    e.preventDefault();showOriginal(true);
+    e.preventDefault();
+    /* v8.0 手指按下先等一下：兩指捏放大時不會閃一下原圖；放大中要按住不動才看原圖（拖曳＝移動） */
+    clearTimeout(zHold);
+    const wait=zOn()?300:(e.pointerType==='touch'?90:0);
+    if(!wait) showOriginal(true);
+    else zHold=setTimeout(()=>{ zHold=0; if(!(zpan&&zpan.moved)) showOriginal(true); },wait);
   }
 });
 window.addEventListener('pointermove',e=>{ if(draggingSplit)moveSplit(e); });
-window.addEventListener('pointerup',()=>{ draggingSplit=false; if(!compareOn)showOriginal(false); });
+window.addEventListener('pointerup',()=>{ clearTimeout(zHold); zHold=0; draggingSplit=false; if(!compareOn)showOriginal(false); });
 cv.addEventListener('pointerleave',()=>{ if(!compareOn)showOriginal(false); });
 function moveSplit(e){
   const rect=cv.getBoundingClientRect();
@@ -1446,12 +1462,179 @@ function moveSplit(e){
 function showOriginal(on){
   if(!previewOriginalCanvas)return;
   if(on){
-    cv.width=previewOriginalCanvas.width;cv.height=previewOriginalCanvas.height;
-    ctx.drawImage(previewOriginalCanvas,0,0);
-    origBadge.style.display='block';
+    const so=(zOn()&&zHi&&zHi.orig&&zHi.okey===zOKey(cur()))?zHi.orig:previewOriginalCanvas;   /* v8.0 放大中看高解析度原圖 */
+    cv.width=so.width;cv.height=so.height;
+    ctx.drawImage(so,0,0);
+    origBadge.style.display='block'; zOrigOn=true;
   }
-  else{render();origBadge.style.display='none';}
+  else{zOrigOn=false;render();origBadge.style.display='none';}
+  zTag();
 }
+
+/* ══ v8.0 照片兩指放大（只放大照片本身，上方按鈕、下方分頁列都不動）══
+   - 兩指捏＝放大縮小（1～8 倍），兩指一起移＝拖曳
+   - 放大後單指拖曳＝移動；按住不動 0.3 秒＝看原圖
+     （局部調整編輯中、對比模式：單指照舊是畫筆／拉白線，移動用兩指）
+   - 點兩下＝放大 2.5 倍／回原大小；左上角「2.5× ↺」點一下也回原大小
+   - 放大後停手 0.35 秒，另外算一張長邊 ZHI 的成品（跟下載同一套流程），放大才看得到細節；設定一改就重算
+   座標：#cvBox 用 transform: translate(tx,ty) scale(s)，原點左上角。量照片位置一律用 getBoundingClientRect，
+   遮罩、對焦點、對比白線都自動對得上 */
+const Z={s:1,tx:0,ty:0,gest:0};
+const ZHI=3200, zBox=$('cvBox'), zStage=document.querySelector('.stage');
+let zHi=null, zHiT=0, zHiBusy=false, zHold=0, zOrigOn=false, zp=null, zpan=null, zLastTap=null, _zId=0;
+const zTagEl=document.createElement('button'); zTagEl.id='zoomTag'; zTagEl.type='button'; zTagEl.title='回原大小';
+$('canvasWrap').appendChild(zTagEl);
+zTagEl.addEventListener('click',e=>{ e.stopPropagation(); zReset(true); });
+function zOn(){ return Z.s>1.001; }
+function zFrameOn(){ return !compareOn && !(typeof maskEditing==='function' && maskEditing()) && currentMobileTab!=='lens'; }   /* 鏡頭分頁要點照片對焦、編輯遮罩要對控制點：不加邊框，座標才對得上 */
+function zTag(){
+  if(!zOn()){ zTagEl.style.display='none'; return; }
+  zTagEl.style.display='block';
+  zTagEl.textContent=(zOrigOn?'原圖 · ':'')+(Math.round(Z.s*10)/10)+'×'+(zHiBusy?' · 細節載入中…':'')+'  ↺';
+}
+function zApply(anim){
+  zBox.style.transition=anim?'transform .22s ease-out':'';
+  zBox.style.transform=zOn()?`translate(${Z.tx}px,${Z.ty}px) scale(${Z.s})`:'';
+  document.body.classList.toggle('zoomed',zOn());
+  zTag();
+}
+/* 沒放大時 #cvBox 左上角的螢幕座標（offsetLeft 不受 transform 影響）＋照片在 #cvBox 裡的位置 */
+function zBase(){
+  const op=zBox.offsetParent, w=op?op.getBoundingClientRect():{left:0,top:0};
+  return {L:w.left+zBox.offsetLeft, T:w.top+zBox.offsetTop, cx:cv.offsetLeft, cy:cv.offsetTop,
+          cw:cv.offsetWidth, ch:cv.offsetHeight, S:zStage.getBoundingClientRect()};
+}
+/* 照片比照片區大的方向：不能拉出空白；比照片區小的方向：置中 */
+function zClamp(){
+  if(Z.s<=1.001){ Z.s=1; Z.tx=Z.ty=0; return; }
+  const b=zBase(), s=Z.s;
+  const ax=(lo,hi,c,w,t)=> s*w<=hi-lo ? (lo+hi)/2-s*(c+w/2) : Math.min(lo-s*c, Math.max(hi-s*(c+w), t));
+  Z.tx=ax(b.S.left-b.L, b.S.right-b.L, b.cx, b.cw, Z.tx);
+  Z.ty=ax(b.S.top-b.T, b.S.bottom-b.T, b.cy, b.ch, Z.ty);
+}
+function zZoomAt(ns,px,py,anim){
+  const b=zBase(), qx=(px-b.L-Z.tx)/Z.s, qy=(py-b.T-Z.ty)/Z.s;
+  Z.s=Math.min(8,Math.max(1,ns)); Z.tx=px-b.L-Z.s*qx; Z.ty=py-b.T-Z.s*qy;
+  zClamp(); zApply(anim); zAfter();
+}
+function zReset(anim){
+  if(!zOn() && !zBox.style.transform) return;
+  Z.s=1; Z.tx=Z.ty=0; zApply(anim); zAfter();
+}
+/* 放大結束：補高解析度；回到原大小：換回一般預覽（省記憶體） */
+function zAfter(){
+  if(zOn()) zHiQueue();
+  else{ zFree(); if(previewOriginalCanvas && cv.width>previewOriginalCanvas.width+40) queueRender(); }
+  if(typeof drawMaskOverlay==='function') drawMaskOverlay();
+}
+/* iPhone 畫布記憶體很緊：不用的高解析度圖馬上釋放（寬設 0），不等垃圾回收 */
+function zFree(keepOrig){
+  if(!zHi) return;
+  if(zHi.out) zHi.out.width=0;
+  if(!keepOrig && zHi.orig) zHi.orig.width=0;
+  zHi=keepOrig ? {key:'',okey:zHi.okey,orig:zHi.orig,out:null} : null;
+}
+function zOKey(p){ if(!p) return ''; if(!p._zid) p._zid=++_zId; return p._zid+'|'+JSON.stringify(p.settings.crop); }
+function zKey(p,frameOn){ return zOKey(p)+'|'+currentIdx+'|'+(p.depth?1:0)+'|'+(frameOn?1:0)+'|'+JSON.stringify(p.settings); }
+function zHiFor(p,frameOn){
+  if(!zOn()) return null;
+  const k=zKey(p,frameOn);
+  if(zHi && zHi.key===k) return zHi.out ? zHi : null;
+  zHiQueue(); return null;
+}
+function zHiQueue(){ clearTimeout(zHiT); zHiT=setTimeout(zHiRun,350); }
+function zHiRun(){
+  zHiT=0;
+  const p=cur(); if(!p || !zOn() || !previewOriginalCanvas) return;
+  if(interacting || zp || zHiBusy){ zHiQueue(); return; }
+  const frameOn=zFrameOn(), k=zKey(p,frameOn);
+  if(zHi && zHi.key===k) return;
+  zHiBusy=true; zTag();
+  setTimeout(()=>{   /* 先讓「細節載入中」畫出來 */
+    try{
+      const ok=zOKey(p);
+      const reuse=!!(zHi && zHi.okey===ok && zHi.orig);
+      zFree(reuse);   /* 舊的成品（和換了裁切的舊原圖）先放掉 */
+      const orig=reuse ? zHi.orig : prepareSource(p,ZHI);
+      let out=null;
+      /* 照片本身沒比預覽大多少就不用另外算 */
+      if(Math.max(orig.width,orig.height) > Math.max(previewOriginalCanvas.width,previewOriginalCanvas.height)*1.15){
+        let src=orig;
+        if(typeof lensApplySource==='function') src=lensApplySource(p,p.settings,orig,true)||orig;   /* 鏡頭：跟下載一樣不快取 */
+        const data=src.getContext('2d').getImageData(0,0,src.width,src.height);
+        out=pipeline(data,p.settings,p.seed,frameOn,src,{photo:p,frameNo:currentIdx+1,lensDone:true});
+      }
+      if(p===cur() && zKey(p,zFrameOn())===k){ zHi={key:k,okey:ok,orig,out}; if(out && zOn()) queueRender(); }
+      else { if(out) out.width=0; zHi={key:'',okey:ok,orig,out:null}; zHiQueue(); }   /* 算的時候設定又改了：留原圖、成品重算 */
+    }catch(err){ console.warn('放大細節失敗',err); zHi={key:k,okey:'',orig:null,out:null}; }
+    zHiBusy=false; zTag();
+  },30);
+}
+/* 開始兩指放大：取消第一根手指已經開始的動作（看原圖、拉白線、畫筆、拖遮罩） */
+function zCancelOthers(){
+  clearTimeout(zHold); zHold=0;
+  draggingSplit=false;
+  if(zOrigOn) showOriginal(false);
+  if(_mkDrag){
+    const m=curMask(), d=_mkDrag;
+    if(m && (d.create || d.kind==='create')){ _mkEnd(); return; }
+    if(m){ if(d.kind==='brush') m.strokes.pop(); else if(d.o) Object.assign(m,d.o); }
+    _mkDrag=null; _mkTouch=null; if(m) maskChanged(false);
+  }
+}
+function zTouchOK(t){ return !!t && (zBox.contains(t) || t===zStage || t===$('canvasWrap')); }
+zStage.addEventListener('touchstart',e=>{
+  if(!cur() || !previewOriginalCanvas) return;
+  if(e.touches.length>=2){
+    const a=e.touches[0], b=e.touches[1];
+    if(!zp && !zTouchOK(a.target) && !zTouchOK(b.target)) return;
+    e.preventDefault();
+    if(!zp){ Z.gest++; zCancelOthers(); }
+    const B=zBase(), mx=(a.clientX+b.clientX)/2, my=(a.clientY+b.clientY)/2;
+    zBox.style.transition='';
+    zp={d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1, s:Z.s, qx:(mx-B.L-Z.tx)/Z.s, qy:(my-B.T-Z.ty)/Z.s};
+    zpan=null; zLastTap=null;
+    return;
+  }
+  if(e.touches.length===1 && zTouchOK(e.target)){
+    const t=e.touches[0];
+    zpan={x:t.clientX, y:t.clientY, tx:Z.tx, ty:Z.ty, moved:false, t0:e.timeStamp,
+          can:zOn() && !compareOn && !(typeof maskEditing==='function' && maskEditing())};
+  }
+},{passive:false});
+zStage.addEventListener('touchmove',e=>{
+  if(zp && e.touches.length>=2){
+    e.preventDefault();
+    const a=e.touches[0], b=e.touches[1], B=zBase();
+    const d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY), mx=(a.clientX+b.clientX)/2, my=(a.clientY+b.clientY)/2;
+    Z.s=Math.min(8,Math.max(1,zp.s*d/zp.d));
+    Z.tx=mx-B.L-Z.s*zp.qx; Z.ty=my-B.T-Z.s*zp.qy;
+    zClamp(); zApply(false);
+    return;
+  }
+  if(zpan && e.touches.length===1){
+    const t=e.touches[0], dx=t.clientX-zpan.x, dy=t.clientY-zpan.y;
+    if(!zpan.moved && Math.hypot(dx,dy)>6){ zpan.moved=true; if(zpan.can){ clearTimeout(zHold); zHold=0; } }
+    if(zpan.can && zpan.moved){ e.preventDefault(); Z.tx=zpan.tx+dx; Z.ty=zpan.ty+dy; zClamp(); zApply(false); }
+  }
+},{passive:false});
+zStage.addEventListener('touchend',e=>{
+  if(zp){ if(e.touches.length<2){ zp=null; zpan=null; zAfter(); } return; }
+  if(!zpan || e.touches.length) return;
+  const P=zpan; zpan=null;
+  if(P.moved){ if(P.can) zAfter(); zLastTap=null; return; }
+  if(e.timeStamp-P.t0>300){ zLastTap=null; return; }
+  /* 點兩下：放大 2.5 倍／回原大小（用事件本身的時間，手機忙的時候也不會判斷錯） */
+  const t=e.changedTouches[0], now=e.timeStamp;
+  if(zLastTap && now-zLastTap.t<350 && Math.hypot(t.clientX-zLastTap.x,t.clientY-zLastTap.y)<30
+     && !compareOn && !(typeof maskEditing==='function' && maskEditing())){
+    zLastTap=null; e.preventDefault();
+    if(zOn()) zReset(true); else zZoomAt(2.5,t.clientX,t.clientY,true);
+  }else zLastTap={t:now,x:t.clientX,y:t.clientY};
+},{passive:false});
+zStage.addEventListener('touchcancel',()=>{ if(zp||zpan){ zp=null; zpan=null; zAfter(); } });
+/* 面板高度一變照片就變大變小：重新限制範圍 */
+if(window.ResizeObserver){ new ResizeObserver(()=>{ if(zOn()){ zClamp(); zApply(false); } }).observe(zStage); }
 
 /* ── 濾鏡總覽牆 ── */
 $('galleryBtn').onclick=openGallery;
@@ -2232,42 +2415,47 @@ function drawMaskOverlay(sizePreview){
   const W=cv.clientWidth, H=cv.clientHeight; if(!W||!H) return;
   mkOv.style.left=cv.offsetLeft+'px'; mkOv.style.top=cv.offsetTop+'px';
   mkOv.style.width=W+'px'; mkOv.style.height=H+'px';
-  const dpr=window.devicePixelRatio||1, pw=Math.round(W*dpr), ph=Math.round(H*dpr);
+  /* v8.0 放大時疊圖解析度跟著提高（上限長邊 2600），控制點、線條粗細維持螢幕上的大小 */
+  const zs=(typeof Z!=='undefined'&&Z.s>1)?Z.s:1, zk=1/zs;
+  const dpr=Math.min((window.devicePixelRatio||1)*zs, Math.max(window.devicePixelRatio||1, 2600/Math.max(W,H)));
+  const pw=Math.round(W*dpr), ph=Math.round(H*dpr);
   if(mkOv.width!==pw||mkOv.height!==ph){ mkOv.width=pw; mkOv.height=ph; }
   const x=mkCtx; x.setTransform(1,0,0,1,0,0); x.clearRect(0,0,pw,ph);
   const m=curMask(); if(!m) return;
   if(maskShow && maskSeg==='area' && cv.width>0){
-    const A=maskAlpha(m,cv.width,cv.height);
+    /* 放大時照片是高解析度：紅色範圍照預覽大小算就夠（不然每動一下都要算幾百萬點） */
+    const ar=Math.min(1,1300/Math.max(cv.width,cv.height)), aw=Math.max(2,Math.round(cv.width*ar)), ah=Math.max(2,Math.round(cv.height*ar));
+    const A=maskAlpha(m,aw,ah);
     if(_redKey!==A){
-      const c=_redCanvas||document.createElement('canvas'); c.width=cv.width; c.height=cv.height;
-      const id=new ImageData(cv.width,cv.height), d=id.data;
+      const c=_redCanvas||document.createElement('canvas'); c.width=aw; c.height=ah;
+      const id=new ImageData(aw,ah), d=id.data;
       for(let i=0,j=0;i<A.length;i++,j+=4){ d[j]=235; d[j+1]=48; d[j+2]=40; d[j+3]=A[i]*120; }
       c.getContext('2d').putImageData(id,0,0); _redCanvas=c; _redKey=A;
     }
     x.imageSmoothingEnabled=true; x.drawImage(_redCanvas,0,0,pw,ph);
   }
   x.scale(dpr,dpr);
-  const dot=(px,py,r,fill)=>{ x.beginPath(); x.arc(px,py,r,0,7); x.fillStyle=fill||'#fff'; x.fill(); x.lineWidth=1.5; x.strokeStyle='rgba(0,0,0,.55)'; x.stroke(); };
-  x.lineWidth=1.5; x.strokeStyle='rgba(255,255,255,.95)'; x.shadowColor='rgba(0,0,0,.5)'; x.shadowBlur=3;
+  const dot=(px,py,r,fill)=>{ x.beginPath(); x.arc(px,py,r*zk,0,7); x.fillStyle=fill||'#fff'; x.fill(); x.lineWidth=1.5*zk; x.strokeStyle='rgba(0,0,0,.55)'; x.stroke(); };
+  x.lineWidth=1.5*zk; x.strokeStyle='rgba(255,255,255,.95)'; x.shadowColor='rgba(0,0,0,.5)'; x.shadowBlur=3;
   if(m.type==='linear' && !(maskCreating && !_mkDrag)){
     const ax=m.x0*W, ay=m.y0*H, bx=m.x1*W, by=m.y1*H, dx=bx-ax, dy=by-ay, len=Math.hypot(dx,dy)||1;
     const nx=-dy/len*(W+H), ny=dx/len*(W+H);
-    const line=(px,py,dash)=>{ x.setLineDash(dash?[6,5]:[]); x.beginPath(); x.moveTo(px-nx,py-ny); x.lineTo(px+nx,py+ny); x.stroke(); };
+    const line=(px,py,dash)=>{ x.setLineDash(dash?[6*zk,5*zk]:[]); x.beginPath(); x.moveTo(px-nx,py-ny); x.lineTo(px+nx,py+ny); x.stroke(); };
     line(ax,ay,false); line((ax+bx)/2,(ay+by)/2,true); line(bx,by,false); x.setLineDash([]);
     x.shadowBlur=0;
     dot(ax,ay,8); dot(bx,by,8); dot((ax+bx)/2,(ay+by)/2,9,'#e0762f');
   }else if(m.type==='radial' && !(maskCreating && !_mkDrag)){
     const cx=m.cx*W, cy=m.cy*H, rx=m.rx*W, ry=m.ry*H, f=(m.feather==null?50:m.feather)/100;
     x.beginPath(); x.ellipse(cx,cy,Math.max(1,rx),Math.max(1,ry),0,0,7); x.stroke();
-    x.setLineDash([5,5]); x.beginPath(); x.ellipse(cx,cy,Math.max(1,rx*(1-f)),Math.max(1,ry*(1-f)),0,0,7); x.stroke(); x.setLineDash([]);
+    x.setLineDash([5*zk,5*zk]); x.beginPath(); x.ellipse(cx,cy,Math.max(1,rx*(1-f)),Math.max(1,ry*(1-f)),0,0,7); x.stroke(); x.setLineDash([]);
     x.shadowBlur=0;
     dot(cx,cy,9,'#e0762f'); dot(cx+rx,cy,7); dot(cx-rx,cy,7); dot(cx,cy+ry,7); dot(cx,cy-ry,7);
   }else if(m.type==='brush' && (_mkTouch || sizePreview===true)){
     /* 手指會擋住，所以畫筆刷圈；調大小滑桿時在中間示範 */
     const p=_mkTouch||[W/2,H/2], long=Math.max(W,H), r=(m.size||8)/200*long, fe=(m.feather==null?50:m.feather)/100;
     x.beginPath(); x.arc(p[0],p[1],r,0,7); x.stroke();
-    if(fe>0.02){ x.setLineDash([4,4]); x.beginPath(); x.arc(p[0],p[1],Math.max(1,r-fe*0.04*long),0,7); x.stroke(); x.setLineDash([]); }
-    if(maskErase){ x.font='bold 15px sans-serif'; x.fillStyle='#fff'; x.textAlign='center'; x.fillText('−',p[0],p[1]+5); x.textAlign='left'; }
+    if(fe>0.02){ x.setLineDash([4*zk,4*zk]); x.beginPath(); x.arc(p[0],p[1],Math.max(1,r-fe*0.04*long),0,7); x.stroke(); x.setLineDash([]); }
+    if(maskErase){ x.font='bold '+(15*zk)+'px sans-serif'; x.fillStyle='#fff'; x.textAlign='center'; x.fillText('−',p[0],p[1]+5*zk); x.textAlign='left'; }
   }
   x.shadowBlur=0;
   const banner=maskCreating ? (maskCreating==='linear'?'用手指拉一條線（起點＝效果最強）':'從中心往外拉出圓圈')
@@ -2289,7 +2477,7 @@ window.addEventListener('resize',()=>drawMaskOverlay());
 /* 位置一律量照片本身（面板高度一變，照片會移動） */
 function _mkPos(e){ const r=cv.getBoundingClientRect(); return {u:(e.clientX-r.left)/r.width, v:(e.clientY-r.top)/r.height, px:e.clientX-r.left, py:e.clientY-r.top, W:r.width, H:r.height}; }
 mkOv.addEventListener('pointerdown',e=>{
-  const m=curMask(); if(!m || _mkDrag) return;
+  const m=curMask(); if(!m || _mkDrag || zp) return;   /* v8.0 兩指放大中不畫 */
   drawMaskOverlay();   /* 先把疊圖對齊照片 */
   e.preventDefault(); try{ mkOv.setPointerCapture(e.pointerId); }catch(_){}
   const P=_mkPos(e), W=P.W, H=P.H, hit=e.pointerType==='mouse'?12:26;
@@ -2297,7 +2485,7 @@ mkOv.addEventListener('pointerdown',e=>{
   const pid=e.pointerId;
   if(m.type==='brush'){
     m.strokes.push({r:(m.size||8)/200, erase:maskErase, pts:[[_clamp(P.u,-0.1,1.1),_clamp(P.v,-0.1,1.1)]]});
-    _mkDrag={pid,kind:'brush'}; _mkTouch=[P.px,P.py]; maskChanged(true); return;
+    _mkDrag={pid,kind:'brush'}; _mkTouch=[P.px/Z.s,P.py/Z.s]; maskChanged(true); return;
   }
   if(!maskCreating && m.type==='linear'){
     const ax=m.x0*W, ay=m.y0*H, bx=m.x1*W, by=m.y1*H;
@@ -2324,7 +2512,7 @@ mkOv.addEventListener('pointermove',e=>{
   e.preventDefault();
   const P=_mkPos(e), k=_mkDrag.kind;
   if(k==='brush'){
-    _mkTouch=[P.px,P.py];
+    _mkTouch=[P.px/Z.s,P.py/Z.s];
     const s=m.strokes[m.strokes.length-1], last=s.pts[s.pts.length-1];
     const minStep=Math.max(0.0015,s.r*0.3);
     if(Math.hypot((P.u-last[0])*P.W,(P.v-last[1])*P.H)/Math.max(P.W,P.H) < minStep){ drawMaskOverlay(); return; }
@@ -2680,12 +2868,13 @@ if(window.ResizeObserver) new ResizeObserver(()=>layoutStage()).observe(document
   $('cvBox').addEventListener('pointerdown',e=>{
     if(currentMobileTab!=='lens'||compareOn||e.target!==cv||!lensActive(curSettings())) return;
     e.stopPropagation(); e.preventDefault();
-    tap={x:e.clientX,y:e.clientY,id:e.pointerId};
+    if(zp) return;   /* v8.0 兩指放大中不算點 */
+    tap={x:e.clientX,y:e.clientY,id:e.pointerId,g:Z.gest};
   },true);
   window.addEventListener('pointerup',e=>{
     if(!tap||e.pointerId!==tap.id) return;
     const t=tap; tap=null;
-    if(Math.hypot(e.clientX-t.x,e.clientY-t.y)>14) return;
+    if(t.g!==Z.gest || Math.hypot(e.clientX-t.x,e.clientY-t.y)>14) return;   /* 中間有兩指放大就不算點 */
     const r=cv.getBoundingClientRect(), fx=(e.clientX-r.left)/r.width, fy=(e.clientY-r.top)/r.height;
     if(fx<0||fx>1||fy<0||fy>1) return;
     const L=curLens(); L.fx=+fx.toFixed(4); L.fy=+fy.toFixed(4); queueRender(); after();

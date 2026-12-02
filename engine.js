@@ -1211,7 +1211,7 @@ function pipeline(sourceImgData, settings, seed, withFrame, srcCanvas, meta){
   const mPhoto=meta&&meta.photo, mNo=(meta&&meta.frameNo)||1;
   const o=settings.opts;
   /* v7.0 鏡頭：在底片之前先做光學（景深還沒算好就先照原樣顯示） */
-  if(mPhoto && srcCanvas && typeof lensApplySource==='function'){
+  if(mPhoto && srcCanvas && !meta.lensDone && typeof lensApplySource==='function'){   /* lensDone：呼叫的人已經自己套好鏡頭（v8.0 放大細節） */
     const ls=lensApplySource(mPhoto,settings,srcCanvas,false,!!(meta&&meta.finishAt));
     if(ls){ srcCanvas=ls; sourceImgData=ls._data||(ls._data=ls.getContext('2d').getImageData(0,0,ls.width,ls.height)); }
   }
