@@ -13,7 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet" crossorigin>
 <script src="../jszip.min.js"></script>
 <script src="../engine.js?v=70"></script>
-<script src="../lens.js?v=9"></script>
+<script src="../lens.js?v=10"></script>
 <style>
   :root{
     --body:#faf3e6; --panel:#fffaf0; --panel-2:#f1e5cf; --line:#dcc9a8;
@@ -2020,7 +2020,7 @@ syncMaskPanel();
     if(!p||!lensActive(curSettings())){ hint.textContent='選光圈開始（f/1.4 背景最糊）。距離「自動」用臉的大小推算；第一次要下載 AI 模型（約 27MB），照片不會上傳。'; return; }
     if(!p.depth){ hint.textContent=LENS.status||'AI 準備中…'; return; }
     const d=lensDistNow(p);
-    hint.textContent=(L.fx!=null?'對焦在你點的位置':(LENS.focusFaces&&LENS.focusFaces.length?'對焦在臉上':'對焦在畫面中央'))+' · '+(L.dist?'距離 ':'距離約 ')+(d<1?d.toFixed(2):d.toFixed(1))+' m';
+    hint.textContent=(L.fx!=null?'對焦在你點的位置':(LENS.focusFaces&&LENS.focusFaces.length?(LENS.focusFaces[0].subj?'對焦在主體上':'對焦在臉上'):'對焦在畫面中央'))+' · '+(L.dist?'距離 ':'距離約 ')+(d<1?d.toFixed(2):d.toFixed(1))+' m';
   }
   ap.onchange=()=>{ curLens().f=lensStops(curLens())[+ap.value]; queueRender(); setTimeout(sync,60); };
   fl.onchange=()=>{ const L=curLens(); L.fl=+fl.value===56?56:35; const st=lensStops(L); if(L.f&&st.indexOf(L.f)<0) L.f=st[1];

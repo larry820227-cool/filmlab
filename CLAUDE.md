@@ -10,7 +10,7 @@ https://larry820227-cool.github.io/filmlab/
 
 ## 檔案（v6.3 起拆成手機版／電腦版）
 - `engine.js`：**兩版共用的調色引擎**（濾鏡資料、調色、LUT、GPU、質感、邊框、`pipeline`、`renderFullCanvas`、設定碼、LUT 包載入）。不碰 DOM 元素；要通知介面走 `FL_HOOKS`。一般 script（非 module），函式即全域
-- `lens.js`（v7.0）：**兩版共用的鏡頭模擬**（XF35mm F1.4 R／XF56mm F1.2 R 景深）；`lens-worker.js` 在背景跑 AI；`models/`（Depth Anything V2 Small＋UltraFace＋MODNet，授權見 models/README.md）、`vendor/ort/`（onnxruntime-web wasm）
+- `lens.js`（v7.0）：**兩版共用的鏡頭模擬**（XF35mm F1.4 R／XF56mm F1.2 R 景深）；`lens-worker.js` 在背景跑 AI；`models/`（Depth Anything V2 Small＋UltraFace＋BiRefNet-lite，授權見 models/README.md）、`vendor/ort/`（onnxruntime-web wasm）
 - `jszip.min.js`：JSZip 3.10.1（原本內嵌，抽出來共用）
 - `index.html`：**手機版**介面（`/filmlab/`）。不論螢幕寬度都用手機版面；寬螢幕會置中成 600px 並顯示「開電腦版」
 - `pro/index.html`：**電腦版**介面（`/filmlab/pro/`）。右側面板全展開、預覽解析度依螢幕給到 2400px（GPU 時）、鍵盤快捷鍵（? 看表）
@@ -33,6 +33,17 @@ https://larry820227-cool.github.io/filmlab/
 4. 只動介面的修改，只改那一版的 index.html；兩版邏輯本來就不同，不要硬抽共用介面
 
 ## 版本
+- v8.3（2026-12-04）：**鏡頭人像模式大改（「專業攝影師級的光圈」）＋近景不糊**（lens.js?v=10、models/、兩版 index.html 提示字）
+  - 起因：朗軒「邊緣白邊、該模糊的地方沒模糊、不該模糊的地方又模糊」；之後草莓園那張（兩側草叢、人在中間走道）v8.2 把手、包包、下半身糊掉
+  - **去背模型 MODNet → BiRefNet-lite 640（MIT，int8 66MB，`models/birefnet-lite-640-q8.onnx`）**：衣服不破洞、拿的東西／外套／帽子都算進來、髮絲清楚。wasm 單執行緒約 9 秒（1024、768 在 wasm 記憶體不夠；DeformConv 版 wasm 不支援）。處理方式見 models/README.md
+    - `_lensMatteRefine` 第二段：主體小（全身照）時裁出主體範圍（外擴 10%）再跑一次貼回去，先顯示第一段、精修好自動重畫；主體佔畫面 ≥70% 不跑
+    - 找不到臉（側臉、背影、寵物、物品）也跑，當成主體對焦（`_lensSubjectFocus`、`photo.matteSubj`，提示字「對焦在主體上」）
+    - MODNet 時代的四個補丁（`_lensMatteFar/Extend/Holes/Near`）拿掉；人像挖洞外擴畫面 0.5% → 1px（原本會把手臂和身體中間的窄縫整條挖掉）
+  - **邊**（`_lensEdgePrep`）：彩色 guided filter 係數在 800px 算、合成時套在輸出尺寸的原圖像素上（邊貼齊原圖真邊）＋blur-fusion 前景色還原（Forte & Pitié 2021：邊上的像素先扣掉「清楚的原背景」，不再一圈白邊／綠邊）；全開時清楚的地方混一層淡光（`halo`，收光圈就沒有）
+  - **背景檢查**（`_lensBase`，輪廓裡跟背景一樣遠的點 >8% → 不用輪廓）：只拿「比人遠的背景」的中位數比。原本用全部背景 → 隔著花草拍時近的前景把中位數拉近 → 人像模式整個被關掉（草莓園那張就是這樣）
+  - **近景不糊（`LENS_FG_BLUR=false`）**：比對焦點近的東西模糊圈直接設 0，只糊比對焦點遠的。朗軒看草莓園那張真實鏡頭版（近的草叢也糊、糊得比牆還多）說「A 超難看」，選只糊人後面。真實鏡頭的前景處理（`_lensCocSeam`：近景緊貼遠景的交界用前景的模糊，不留清楚的細線；`_lensBleed`＋合成：前景糊邊半透明溢到後面清楚的東西上）留著，`LENS_FG_BLUR=true` 才有作用
+  - 評估工具（scratchpad，不在 repo）：標準答案＝BiRefNet 完整版去背；三個指標「該清楚卻糊」「該糊卻清楚」「白邊」（%）。16 張（14 張公開人像＋朗軒的跑道、球場）f/1.4 35mm：v8.2 7.37／0.48／4.59 → v8.3 0.01／0.01／2.99（v8.2 那張坐在石台上的整個人像模式被關掉＝100%）。近景不糊看得出差別的只有石台那張（前面的石台變清楚，4% 像素）、另外兩張平均差 ≤0.06、其他 13 張平均差 0.00；白邊從 2.79 變 2.99 是那兩張「前面的牆/石台」不再算進該糊的範圍、分母變小，放大看邊一樣
+  - 測試：`mobile_lens_test`（跑道真照片＋合成照片）、`mobile_feature_test` 140 項全過
 - v8.2（2026-12-02）：**放大時左上角「3× ↺」偶爾點了沒反應**（只動手機版 index.html）。原因：高解析度算的時候字是「2.5× · 細節載入中… ↺」（145px 寬），算完字變短（61px），手指點在右半邊的那一下剛好碰上 → 瀏覽器的 click 落到照片上。修法：按鈕字固定「2.5× ↺」，「細節載入中…」用 `#zoomTag.busy::after` 貼在右邊（不吃點擊）；改成 pointerup 就回原大小（click 留著給滑鼠/鍵盤）。測試會在載入中點，連跑 4 次都過
 - v8.1（2026-12-02）：**鏡頭人像模式外圍那圈白霧＋放大時算高解析度不再卡住**（lens.js?v=9、index.html）
   - 起因：朗軒放大跑道那張（f/2.8、56mm）看到人、牌子、手臂外面一圈偏白偏灰的光暈（v7.7 修過一次是「補出來的顏色參與散景取樣」，這次是補出來的顏色本身）

@@ -13,7 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
 <script src="jszip.min.js"></script>
 <script src="engine.js?v=70"></script>
-<script src="lens.js?v=9"></script>
+<script src="lens.js?v=10"></script>
 <style>
   :root{
     --body:#faf3e6; --panel:#fffaf0; --panel-2:#f1e5cf; --line:#dcc9a8;
@@ -575,7 +575,7 @@
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v8.2</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v8.3</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY</div>
 </header>
 
@@ -868,7 +868,7 @@
 
 <script>
 /* ════════════════════════════════════════
-   FILM LAB v8.2 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
+   FILM LAB v8.3 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
    新增：日期戳章(7段顯示) / 漏光(種子隨機) /
    底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
 ════════════════════════════════════════ */
@@ -2853,7 +2853,7 @@ if(window.ResizeObserver) new ResizeObserver(()=>layoutStage()).observe(document
     if(!p||!on){ hint.textContent=LENS_KINDS[lensFl(L)].name+(lensFl(L)===35?' · 轉「光圈」開始；想更糊換 56mm':' · 轉「光圈」開始，點照片可對焦'); return; }
     if(!p.depth){ hint.textContent=LENS.status||'AI 準備中…'; return; }
     const d=lensDistNow(p);
-    const who=L.fx!=null?'對焦在你點的位置':(LENS.focusFaces&&LENS.focusFaces.length?'對焦在臉上':'對焦在畫面中央');
+    const who=L.fx!=null?'對焦在你點的位置':(LENS.focusFaces&&LENS.focusFaces.length?(LENS.focusFaces[0].subj?'對焦在主體上':'對焦在臉上'):'對焦在畫面中央');
     hint.textContent=who+' · '+(L.dist?'距離 ':'距離約 ')+(d<1?d.toFixed(2):d.toFixed(1))+'m'+(!L.dist&&d>=4?'（遠，背景微糊；距離調近更糊）':'');
   }
   function showMark(){
