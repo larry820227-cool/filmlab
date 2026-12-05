@@ -25,7 +25,8 @@
 const LENS_BASE=(()=>{ try{ return new URL('.',document.currentScript.src).href; }catch(e){ return new URL('./',location.href).href; } })();
 const LENS_MODEL=LENS_BASE+'models/depth-anything-v2-small-q8.onnx';
 const LENS_FACE_MODEL=LENS_BASE+'models/ultraface-rfb-640.onnx';
-const LENS_MATTE_MODEL=LENS_BASE+'models/birefnet-lite-640-q8.onnx';   /* v8.3：MODNet → BiRefNet-lite（MIT）：衣服不破洞、拿的東西/外套/帽子都算進來、髮絲清楚 */
+const LENS_MATTE_MODEL=LENS_BASE+'models/birefnet-lite-640-lowmem.onnx';   /* v8.3：MODNet → BiRefNet-lite（MIT）：衣服不破洞、拿的東西/外套/帽子都算進來、髮絲清楚
+   v8.4：可變形卷積改成一次算一列（models/README.md），結果一樣、記憶體 3GB → 1GB（原本 iPhone 會把網頁整個重開） */
 const LENS_SEG_RES=640;
 const LENS_STOPS=[0,1.4,2,2.8,4,5.6,8,11,16];
 const LENS_STOPS56=[0,1.2,1.4,2,2.8,4,5.6,8,11,16];
@@ -41,7 +42,7 @@ const LENS_FG_BLUR=false;    /* 比對焦點近的東西要不要糊。v8.3：�
 const LENS_F=35, LENS_DIAG=28.2;
 function defaultLens(){ return {f:0, fl:35, dist:null, fx:null, fy:null}; }   /* dist:null＝自動（用人臉推算） */
 function lensActive(st){ return !!(st && st.lens && st.lens.f>0); }
-const LENS={ status:'', worker:null, jobs:new Map(), jobId:0, gl:null, glTried:false };
+const LENS={ status:'', worker:null, jobs:new Map(), jobId:0, gl:null, glTried:false, idleT:0, lastModel:null };
 
 /* ── 光圈對應的鏡頭特性（依 XF35mm F1.4 R 的實拍特性調）── */
 function lensTraits(N){
@@ -68,7 +69,11 @@ function _lensOnMsg(m){
   }
   const j=LENS.jobs.get(m.id); if(!j) return;
   LENS.jobs.delete(m.id);
-  if(m.ok){ j.res(m); return; }
+  if(m.ok){
+    /* 去背跑完馬上關（下一個工作本來就會開新的 worker）：不然主執行緒接著算散景時，worker 的 0.9GB 還沒放掉 → 疊在一起最高 */
+    if(!LENS.jobs.size){ if(j.model===LENS_MATTE_MODEL && LENS.worker){ clearTimeout(LENS.idleT); LENS.worker.terminate(); LENS.worker=null; LENS.lastModel=null; } else _lensIdleLater(); }
+    j.res(m); return;
+  }
   /* worker 裡跑不起來（例如舊版 Safari 的 worker 不支援動態載入）→ 之後都改在主執行緒跑 */
   console.warn('鏡頭 worker 執行失敗，改在主執行緒跑：',m.error);
   if(LENS.worker){ LENS.worker.terminate(); LENS.worker=false; }
@@ -94,11 +99,24 @@ async function _lensRunMain(model,input,dims,big){
   const out=await s.run({[s.inputNames[0]]:new ort.Tensor('float32',input,dims)});
   return {outs:s.outputNames.map(n=>({data:new Float32Array(out[n].data),dims:out[n].dims}))};
 }
+/* v8.4 AI 跑完 3 秒沒新工作就把 worker 關掉：wasm 的記憶體只會長不會縮（去背跑一次就一直佔著約 1GB），
+   留著 → iPhone 上繼續調照片時記憶體不夠，Safari 把整個網頁重開（跳回一開始的畫面、照片不見）。
+   下次要用再開一個（模型在快取裡不用重新下載，只多約 1～2 秒啟動） */
+const LENS_IDLE_MS=3000;
+function _lensIdleLater(){
+  clearTimeout(LENS.idleT);
+  LENS.idleT=setTimeout(()=>{ if(LENS.worker && !LENS.jobs.size){ LENS.worker.terminate(); LENS.worker=null; LENS.lastModel=null; } },LENS_IDLE_MS);
+}
 function _lensRun(model,input,dims,big){
+  clearTimeout(LENS.idleT);
   if(LENS.worker===false) return _lensRunMain(model,input,dims,big);
+  /* 去背每跑一次就換一個新的 worker：同一個 worker 先跑景深再跑去背、或連跑兩次去背（第二段精修），wasm 記憶體會一直往上疊（不會縮、舊的空間重用不到）
+     → 實測最高多 0.5GB。關掉後記憶體馬上還回去；代價是每次多約 1 秒啟動模型（模型在快取裡，不用重新下載） */
+  if(LENS.worker && !LENS.jobs.size && LENS.lastModel && (LENS.lastModel===LENS_MATTE_MODEL || model===LENS_MATTE_MODEL)){ LENS.worker.terminate(); LENS.worker=null; }
+  LENS.lastModel=model;
   try{
     if(!LENS.worker){
-      LENS.worker=new Worker(LENS_BASE+'lens-worker.js?v=1');
+      LENS.worker=new Worker(LENS_BASE+'lens-worker.js?v=2');
       LENS.worker.onmessage=e=>_lensOnMsg(e.data);
       LENS.worker.onerror=e=>{ e.preventDefault&&e.preventDefault(); console.warn('鏡頭 worker 失敗，改在主執行緒跑',e.message);
         LENS.worker.terminate(); LENS.worker=false;
@@ -257,7 +275,7 @@ function ensureDepth(photo){
     /* 單人照找人像輪廓；v8.3：完全找不到臉（側臉、背影、人很小、寵物、物品）也跑，當成「主體」對焦（_lensSubjectFocus） */
     const single=_lensSinglePerson(faces,W,H);
     if(single || !faces.length){
-      _lensStatus(single?'找人像輪廓…（第一次要下載 AI，約 66MB）':'找主體…（第一次要下載 AI，約 66MB）');
+      _lensStatus(single?'找人像輪廓…（第一次要下載 AI，約 49MB）':'找主體…（第一次要下載 AI，約 49MB）');
       try{ photo.matte=await _lensMatte(img); photo.matteSubj=!single; }catch(err){ console.warn('人像輪廓失敗（照一般方式算）',err); }
       if(photo.matte) photo._matteRefine=_lensMatteRefine(photo,img).catch(err=>console.warn('輪廓精修失敗（用第一段的）',err));
     }

@@ -33,6 +33,14 @@ https://larry820227-cool.github.io/filmlab/
 4. 只動介面的修改，只改那一版的 index.html；兩版邏輯本來就不同，不要硬抽共用介面
 
 ## 版本
+- v8.4（2026-12-05）：**iPhone 調照片時常跳回一開始的畫面（網頁被 Safari 重開）**（lens.js?v=11、lens-worker.js?v=2、models/、兩版 sw.js）
+  - 原因：v8.3 的去背模型在 wasm 裡要 3～7GB（Edge 量：v8.2 最高 0.75GB），而且 wasm 記憶體只長不縮，跑完一直佔 3.9GB → iPhone 記憶體不夠把網頁整個重開
+  - 模型：原檔的可變形卷積（deform_conv2d_onnx_exporter 拆成 GatherND）一次展開 K×K 個取樣點（7×7、160×160 一個張量 306MB、同時十幾個）→ `tools/conv_deform.py` 改成一次一列（GridSample＋1×1 卷積累加），結果一樣（17 張平均差 ≤0.0002）→ `models/birefnet-lite-640-lowmem.onnx`（49MB），wasm 約 1GB
+  - worker：去背每跑一次就用新的 worker、跑完馬上關（同一個 worker 先景深再去背、或連跑精修，記憶體會疊上去）；其他模型閒置 3 秒關（`LENS_IDLE_MS`）。模型在快取裡，重開只多約 1 秒啟動
+  - 去背模型 `graphOptimizationLevel:'basic'`（比 'all' 少約 110MB、慢約 3%；'disabled' 再少 70MB 但啟動要 7 秒；先在電腦上最佳化好存檔 → 檔案 92MB、記憶體反而多，沒用）
+  - 兩版 sw.js 啟動時清掉 AI 快取裡換掉的舊模型（66MB 的 v8.3 去背、MODNet）
+  - 結果（Edge，跑道那張，整個網頁）：AI 跑的時候 7.1GB → 1.2GB（每 0.5 秒取樣；Windows 記錄的瞬間最高 2.0GB，同一個模型在 python onnxruntime 沒有這種瞬間暴衝，應該是 Edge 長 wasm 記憶體時的複製）、跑完 3.9GB → 0.28GB（v8.2：0.75GB／0.62GB）。去背第二段精修因為換新 worker 多約 2.6 秒（電腦）
+  - 量法（scratchpad）：無頭 Edge 開 App 跑鏡頭，PowerShell 每 0.5 秒讀 renderer 的 PrivatePageCount＋最後讀 PeakPageFileUsage；模型單獨量用 python onnxruntime＋每 2ms 讀記憶體對 profiling 找是哪個節點
 - v8.3（2026-12-04）：**鏡頭人像模式大改（「專業攝影師級的光圈」）＋近景不糊**（lens.js?v=10、models/、兩版 index.html 提示字）
   - 起因：朗軒「邊緣白邊、該模糊的地方沒模糊、不該模糊的地方又模糊」；之後草莓園那張（兩側草叢、人在中間走道）v8.2 把手、包包、下半身糊掉
   - **去背模型 MODNet → BiRefNet-lite 640（MIT，int8 66MB，`models/birefnet-lite-640-q8.onnx`）**：衣服不破洞、拿的東西／外套／帽子都算進來、髮絲清楚。wasm 單執行緒約 9 秒（1024、768 在 wasm 記憶體不夠；DeformConv 版 wasm 不支援）。處理方式見 models/README.md

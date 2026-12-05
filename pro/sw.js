@@ -1,13 +1,15 @@
 /* 電腦版 /filmlab/pro/ 的 Service Worker（scope 只有 /pro/，手機版不受影響）
    之後 RAW（libraw-wasm）需要的 COOP/COEP 標頭會加在這裡
    ⚠ 每次發版 CACHE 加一；engine.js 改了，ASSETS 裡的 ?v= 也要跟 index.html 一致 */
-const CACHE='filmlab-pro-v79';
-const ASSETS=['./','./index.html','./manifest.json','../engine.js?v=70','../lens.js?v=10','../lens-worker.js?v=1','../jszip.min.js','../icon-192.png','../icon-512.png'];
+const CACHE='filmlab-pro-v80';
+const ASSETS=['./','./index.html','./manifest.json','../engine.js?v=70','../lens.js?v=11','../lens-worker.js?v=2','../jszip.min.js','../icon-192.png','../icon-512.png'];
 const AI_CACHE='filmlab-ai-v1';   /* 不跟版本號，舊版清快取時不會刪到 */
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));
 });
 self.addEventListener('activate',e=>{
+  /* AI 模型的快取不跟版本號，但換掉的舊模型要清掉（iPhone 空間有限）：v8.3 的 66MB 去背、v8.2 以前的 MODNet */
+  e.waitUntil(caches.open(AI_CACHE).then(c=>c.keys().then(ks=>Promise.all(ks.filter(r=>/models\/(modnet-q8|birefnet-lite-640-q8)\.onnx/.test(r.url)).map(r=>c.delete(r))))).catch(()=>{}));
   /* 只清自己的舊快取（filmlab-pro-v數字），手機版的不能動 */
   e.waitUntil(caches.keys().then(keys=>Promise.all(
     keys.filter(k=>k!==CACHE && /^filmlab-pro-v\d+$/.test(k)).map(k=>caches.delete(k))

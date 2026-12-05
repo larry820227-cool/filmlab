@@ -30,7 +30,9 @@ function getSession(base,model,big){
       buf=new Uint8Array(got); let o=0; for(const p of parts){ buf.set(p,o); o+=p.length; }
     }else buf=new Uint8Array(await res.arrayBuffer());
     if(big) postMessage({type:'progress',phase:'init'});
-    return await ort.InferenceSession.create(buf,{executionProviders:['wasm'],graphOptimizationLevel:'all',logSeverityLevel:3});
+    /* 去背模型（BiRefNet）只做基本最佳化：'all' 的融合讓 wasm 記憶體多約 110MB、只快 3%；完全不做（'disabled'）啟動要 7 秒（'basic' 2 秒）
+       （v8.4，iPhone 記憶體不夠會把網頁重開） */
+    return await ort.InferenceSession.create(buf,{executionProviders:['wasm'],graphOptimizationLevel:/birefnet/.test(model)?'basic':'all',logSeverityLevel:3});
   })();
   sess[model].catch(()=>{ delete sess[model]; });
   return sess[model];
