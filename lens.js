@@ -39,6 +39,9 @@ const LENS_RES=800;          /* 景深圖/散景層的長邊 */
 const LENS_RMAX=36;          /* 散景層上最大模糊半徑（px） */
 const LENS_FG_BLUR=false;    /* 比對焦點近的東西要不要糊。v8.3：朗軒看草莓園那張（兩側草叢離鏡頭很近）選「只糊人後面」→ 關掉；
                                 打開就是真實鏡頭（前景也糊，_lensCocSeam／_lensBleed 才有作用） */
+const LENS_FG_CAP=0.6;       /* v8.5 人像模式「浮在前面」的近景（沒連著人，像畫面邊上的牆）也糊，但最多糊到無限遠的 0.6 倍：
+                                朗軒看巷子那張選「最左邊的牆也糊」；草莓園那次嫌的是草叢糊得比後面的牆還多 */
+const LENS_SEP_Q=0.85;       /* v8.5 人像模式：比人遠的東西，視差比 q（1＝跟人一樣遠）從 1 到這個值之間，至少補糊到「這張背景的一般程度」 */
 const LENS_F=35, LENS_DIAG=28.2;
 function defaultLens(){ return {f:0, fl:35, dist:null, fx:null, fy:null}; }   /* dist:null＝自動（用人臉推算） */
 function lensActive(st){ return !!(st && st.lens && st.lens.f>0); }
@@ -590,6 +593,7 @@ function _lensBokehCPU(w,h,L,coc,T,rmax,nS,kn){
   return out;
 }
 const LENS_LAYER_R=10, LENS_LAYER_R_FAST=5;   /* 散景層上的最大模糊半徑（超過就降解析度）；FAST＝手指還在拖時的快速預覽 */
+const LENS_GPU_CHUNK=4e6;    /* v8.5 顯示晶片每次最多算幾次取樣（散景層分條畫，見 _lensBokeh） */
 /* 散景層放大回 w×h：只用「模糊程度跟這點差不多」的格子內插 → 清楚的東西（人、外套）的顏色不會滲到旁邊糊掉的背景，變成一圈暈 */
 function _lensUpJ(c,lw,lh,lc,sc,coc,w,h){
   const d=c.getContext('2d').getImageData(0,0,lw,lh).data, out=new Uint8ClampedArray(w*h*4), kx=lw/w, ky=lh/h;
@@ -747,6 +751,30 @@ function _lensBleed(px,coc,M,w,h){
   for(let i=0;i<n;i++){ cov[i]=1-keep[i]; if(den[i]>1e-6) for(let k=0;k<3;k++) col[i*3+k]=num[i*3+k]/den[i]; }
   return {cov,col};
 }
+/* v8.5 人像模式的遠近修正（朗軒的巷子照：左邊的柱子、招牌幾乎沒糊，右邊的店糊很多）
+   原因：AI 景深常把人旁邊的牆、柱子、招牌判斷成只在人後面一點點（那張判斷 30～40cm，實際一兩公尺）→ 照公式只糊一點點，跟右邊整片化開差很多
+   bg＝這張照片「人後面的背景」一般糊到幾成（比人遠的背景，視差比的中位數）：人後面的東西至少補糊到這個程度（離人越近補越少）
+     → 原本就遠的背景（樹、天空、遠處的房子）本來就到這個程度，不會變；只有被 AI 判斷得太近的東西變糊
+   fg＝「浮在前面」的近景：比人近、而且沒有經過「跟人差不多遠或更近」的點連到人身上（巷子左邊那條牆，中間隔著柱子跟門口），
+     而且碰到畫面左右邊（畫面裡面的東西清楚：市場照的肉）
+     連著人的近景（她站的地面、身旁的草叢）照舊清楚 → 草莓園、球場跟以前一樣 */
+function _lensSep(lb,Q){
+  const {w,h,M}=lb, n=w*h, reach=new Uint8Array(n), st=new Int32Array(n); let sp=0;
+  for(let i=0;i<n;i++) if(M[i]>=0.5){ reach[i]=1; st[sp++]=i; }
+  const go=j=>{ if(!reach[j] && Q[j]>=0.97){ reach[j]=1; st[sp++]=j; } };
+  while(sp){ const i=st[--sp], x=i%w; if(x>0) go(i-1); if(x<w-1) go(i+1); if(i>=w) go(i-w); if(i<n-w) go(i+w); }
+  let cnt=0; const fg=new Uint8Array(n);
+  for(let i=0;i<n;i++) if(!reach[i] && Q[i]>1.03 && M[i]<0.5) fg[i]=1;
+  /* 只留碰到畫面左右兩邊的塊（被畫面切到的近景：巷子最左邊的牆、角落的花）。畫面裡面的東西不管多近都清楚：
+     市場照（女生在拍掛著的肉）右邊那串肉沒連著人，原本被糊掉 → 朗軒：「肉都不能糊啊 這張照片不是他在拍肉嗎」 */
+  for(let y=0;y<h;y++) for(const x of [0,w-1]){ const i=y*w+x; if(fg[i]===1){ fg[i]=2; st[sp++]=i; } }
+  const keep=j=>{ if(fg[j]===1){ fg[j]=2; st[sp++]=j; } };
+  while(sp){ const i=st[--sp], x=i%w; if(x>0) keep(i-1); if(x<w-1) keep(i+1); if(i>=w) keep(i-w); if(i<n-w) keep(i+w); }
+  for(let i=0;i<n;i++){ if(fg[i]===2){ fg[i]=1; cnt++; } else fg[i]=0; }
+  const v=[]; for(let i=0;i<n;i+=3) if(M[i]<0.1 && Q[i]<1) v.push(Q[i]);
+  let bg=0; if(v.length>n/300){ const a=Float32Array.from(v).sort(); bg=1-a[a.length>>1]; }
+  return {fg:cnt>n*0.002?fg:null, bg};
+}
 function _lensBokeh(photo,fast){
   const L=photo.settings.lens, lb=_lensBase(photo);
   const nf=Math.max(0.02,lensFocusDisp(photo));
@@ -763,13 +791,19 @@ function _lensBokeh(photo,fast){
   const cal=photo.lensCal||{};
   const tz=Math.min(0.12,Math.max(0.008,cal.rel>0&&cal.relN>0 ? cal.rel*Math.pow(nf/cal.relN,2) : 0.012));
   let coc=new Float32Array(w*h), amax=0;
+  const RI=K*pxPerMm/2, Q=new Float32Array(w*h);   /* RI＝無限遠的模糊半徑（px）；Q＝視差比（<1 比焦點遠） */
+  for(let i=0;i<w*h;i++){ const dd=disp[i]-nf, dz=nf+dd-tz*Math.tanh(dd/tz); Q[i]=(dz+beta)/(nf+beta); }
+  let sep=null;
+  if(pf){ const sk=[nf,beta,tz].join(','); if(!lb.sep || lb.sep.k!==sk){ lb.sep=_lensSep(lb,Q); lb.sep.k=sk; } sep=lb.sep; }
+  const fgL=sep&&sep.fg, bgL=sep?sep.bg:0;
   for(let i=0;i<w*h;i++){
-    const dd=disp[i]-nf, dz=nf+dd-tz*Math.tanh(dd/tz);
-    let r=K*(1-(dz+beta)/(nf+beta))*pxPerMm/2;                           /* 半徑（px），正＝焦點後方 */
-    r=Math.max(LENS_FG_BLUR?-LENS_RMAX:0,Math.min(LENS_RMAX,r));
-    coc[i]=r;
+    const q=Q[i]; let a;                                                  /* a＝半徑÷RI，正＝焦點後方 */
+    if(q<1){ a=1-q; if(bgL>a){ const t=Math.min(1,(1-q)/(1-LENS_SEP_Q)); a=Math.max(a,bgL*t*t*(3-2*t)); } }
+    else if(fgL && fgL[i]) a=-LENS_FG_CAP*Math.tanh((q-1)/LENS_FG_CAP);
+    else a=LENS_FG_BLUR?1-q:0;
+    coc[i]=Math.max(-LENS_RMAX,Math.min(LENS_RMAX,RI*a));
   }
-  if(LENS_FG_BLUR) _lensCocSeam(coc,w,h);
+  if(LENS_FG_BLUR||fgL) _lensCocSeam(coc,w,h);
   /* 人像模式（單人照、對焦在人身上）：像手機人像模式那樣分兩層
      背景層＝把人摳掉、用周圍的背景補起來再模糊 → 人的亮邊（逆光髮絲）不會被擴散成一圈白暈，人後面的背景也糊得自然
      人＝整個保持清楚，最後照輪廓疊回去（頭髮細毛半透明） */
@@ -843,11 +877,21 @@ function _lensBokeh(photo,fast){
       gl.uniform1i(u.colH,0); gl.uniform1i(u.colL,2); gl.uniform1i(u.coc,1); gl.uniform2f(u.res,lw,lh);
       gl.uniform1f(u.rmax,rmax); gl.uniform1f(u.nS,nS); gl.uniform1f(u.blade,T.blade); gl.uniform1f(u.cat,T.cat);
       gl.uniform1f(u.ca,T.ca); gl.uniform1f(u.rim,T.rim); gl.uniform1f(u.dA,Math.PI*rmax*rmax/nS);
-      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      /* v8.5 分條畫：一次畫整張的話，散景層接近 800px 又要取 300 多個樣本時（模糊半徑剛好 10～12px 的照片）
+         顯示晶片一口氣要算 1.5 億次，慢的晶片超過 2 秒會被系統當成當機重置 → 整張變黑（朗軒的頂樓照）。
+         切成每條 ≤ LENS_GPU_CHUNK 次取樣分開畫，結果完全一樣 */
+      const rows=Math.max(1,Math.floor(LENS_GPU_CHUNK/(lw*nS)));
+      gl.enable(gl.SCISSOR_TEST);
+      for(let y0=0;y0<lh;y0+=rows){ gl.scissor(0,y0,lw,Math.min(rows,lh-y0)); gl.drawArrays(gl.TRIANGLE_STRIP,0,4); gl.flush(); }
+      gl.disable(gl.SCISSOR_TEST);
       if(gl.getError()!==gl.NO_ERROR) throw new Error('WebGL error');
       const rd=document.createElement('canvas'); rd.width=lw; rd.height=lh;
       const rx=rd.getContext('2d',{willReadFrequently:true}); rx.drawImage(G.cvs,0,0);
-      const ld=rx.getImageData(0,0,lw,lh); _lensDenoise(ld.data,lc,lw,lh); rx.putImageData(ld,0,0);
+      const ld=rx.getImageData(0,0,lw,lh);
+      /* 還是被重置了（讀回來整張全黑或透明）→ 丟給下面改用 CPU，不要存一張黑圖 */
+      let drawn=false; { const D=ld.data; for(let i=0;i<D.length;i+=4) if(D[i+3] && (D[i]|D[i+1]|D[i+2])){ drawn=true; break; } }
+      if(gl.isContextLost() || !drawn) throw new Error('WebGL context lost');
+      _lensDenoise(ld.data,lc,lw,lh); rx.putImageData(ld,0,0);
       px=_lensUpJ(rd,lw,lh,lc,sc,coc,w,h);
     }catch(err){ console.warn('鏡頭 GPU 失敗，改用 CPU：',err); LENS.gl=null; px=null; }
   }
@@ -885,7 +929,7 @@ function _lensBokeh(photo,fast){
     const A=_boxMean(a,w,h,r), B=_boxMean(b,w,h,r); pc=new Float32Array(w*h);
     for(let i=0;i<w*h;i++) pc[i]=B[i]>0.01?A[i]/B[i]:99;
   }
-  const bleed=(fast||!LENS_FG_BLUR)?null:_lensBleed(px,coc,pf?lb.M:null,w,h);   /* 手指還在拖光圈時先不算（放開後的正式畫面才有） */
+  const bleed=(fast||!(LENS_FG_BLUR||fgL))?null:_lensBleed(px,coc,pf?lb.M:null,w,h);   /* 手指還在拖光圈時先不算（放開後的正式畫面才有） */
   lb.bokeh={key,px,coc,glow,T,w,h,M,pc,pf,edge,bleed};
   return lb.bokeh;
 }
