@@ -12,8 +12,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet" crossorigin>
 <script src="../jszip.min.js"></script>
-<script src="../engine.js?v=70"></script>
-<script src="../lens.js?v=12"></script>
+<script src="../engine.js?v=71"></script>
+<script src="../lens.js?v=13"></script>
 <style>
   :root{
     --body:#faf3e6; --panel:#fffaf0; --panel-2:#f1e5cf; --line:#dcc9a8;
@@ -270,7 +270,7 @@
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v8.5 Pro</span> <button id="gpuBadge" class="gpu-badge">CPU</button> <button id="kbdBtn" class="gpu-badge" title="鍵盤快捷鍵（按 ? 也可以）">⌨ 快捷鍵</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v8.6 Pro</span> <button id="gpuBadge" class="gpu-badge">CPU</button> <button id="kbdBtn" class="gpu-badge" title="鍵盤快捷鍵（按 ? 也可以）">⌨ 快捷鍵</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY · <a href="../" style="color:inherit">📱 手機版</a></div>
 </header>
 
@@ -1201,6 +1201,11 @@ function canvasToBlob(canvas){
   const f=outFormat();
   return new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(new Error('影像編碼失敗')), f.type, f.q));
 }
+/* v8.6 存全解析度：內容不見（顯示晶片記憶體不夠）會重算，不存黑圖；編碼完畫布馬上釋放（大圖一張 100MB） */
+async function fullBlob(p){
+  const c=await renderFullSafe(p,photos.indexOf(p)+1);
+  try{ return await canvasToBlob(c); } finally{ c.width=0; }
+}
 function triggerDownload(blob,filename){
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
@@ -1224,7 +1229,7 @@ dlOne.onclick=async()=>{
     const p=photos[currentIdx];
     await lensPrepare([p]);
     if(isNoOp(p.settings)){ triggerDownload(p.file,p.name); }
-    else{ triggerDownload(await canvasToBlob(renderFullCanvas(p,photos.indexOf(p)+1)),outName(p,currentIdx)); }
+    else{ triggerDownload(await fullBlob(p),outName(p,currentIdx)); }
   }catch(err){showErr('下載失敗：'+err.message);}
   dlOne.textContent='💾 下載目前這張';dlOne.disabled=false;
 };
@@ -1238,7 +1243,7 @@ shareOne.onclick=async()=>{
     await new Promise(r=>setTimeout(r,30));
     const p=photos[currentIdx];
     await lensPrepare([p]);
-    const blob = isNoOp(p.settings) ? p.file : await canvasToBlob(renderFullCanvas(p,photos.indexOf(p)+1));
+    const blob = isNoOp(p.settings) ? p.file : await fullBlob(p);
     const name = isNoOp(p.settings) ? p.name : outName(p,currentIdx);
     const file = new File([blob], name, {type: blob.type||'image/jpeg'});
     if(navigator.canShare && navigator.canShare({files:[file]})){
@@ -1265,7 +1270,7 @@ dlAll.onclick=async()=>{
         const p=photos[i];
         await lensPrepare([p]);
         if(isNoOp(p.settings)){triggerDownload(p.file,p.name);}
-        else{triggerDownload(await canvasToBlob(renderFullCanvas(p,photos.indexOf(p)+1)),outName(p,i));}
+        else{triggerDownload(await fullBlob(p),outName(p,i));}
         await new Promise(r=>setTimeout(r,400));
       }
     }else{
@@ -1279,7 +1284,7 @@ dlAll.onclick=async()=>{
           const ext=(p.name.match(/\.[^.]+$/)||['.jpg'])[0];
           zip.file(`filmlab_original_${String(i+1).padStart(2,'0')}_${p.name.replace(/\.[^.]+$/,'')}${ext}`, p.file);
         }else{
-          zip.file(outName(p,i), await canvasToBlob(renderFullCanvas(p,photos.indexOf(p)+1)));
+          zip.file(outName(p,i), await fullBlob(p));
         }
       }
       progressEl.textContent='打包 ZIP 中…';
@@ -2018,7 +2023,7 @@ syncMaskPanel();
   function sync(){
     const p=cur(), L=curLens();
     if(!p||!lensActive(curSettings())){ hint.textContent='選光圈開始（f/1.4 背景最糊）。距離「自動」用臉的大小推算；第一次要下載 AI 模型（約 27MB），照片不會上傳。'; return; }
-    if(!p.depth){ hint.textContent=LENS.status||'AI 準備中…'; return; }
+    if(!p.depth || !lensBaseReady(p)){ hint.textContent=LENS.status||'AI 準備中…'; return; }
     const d=lensDistNow(p);
     hint.textContent=(L.fx!=null?'對焦在你點的位置':(LENS.focusFaces&&LENS.focusFaces.length?(LENS.focusFaces[0].subj?'對焦在主體上':'對焦在臉上'):'對焦在畫面中央'))+' · '+(L.dist?'距離 ':'距離約 ')+(d<1?d.toFixed(2):d.toFixed(1))+' m';
   }

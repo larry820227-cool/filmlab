@@ -33,6 +33,20 @@ https://larry820227-cool.github.io/filmlab/
 4. 只動介面的修改，只改那一版的 index.html；兩版邏輯本來就不同，不要硬抽共用介面
 
 ## 版本
+- v8.6（2026-12-07）：**整體更順＋連續存大圖第二張整張黑**（engine.js?v=71、lens.js?v=13、兩版 index.html、兩版 sw.js、tests/mobile_lens_test.js）
+  - 起因：朗軒「使用起來各方面都還是有更順暢的空間」，他同意的卡點：有光暈的濾鏡拖轉盤、第一次開鏡頭、拖光圈、存照片。量法（scratchpad `smooth/bench.js`、`lensbench.js`）：無頭 Edge d3d11、富士 2600 萬畫素照片、手機版
+  - **存檔整張黑**：2600 萬畫素連存兩次，第二張全黑（顯示晶片被重置，`CONTEXT_LOST_WEBGL`）。`renderFullCanvas` 的 work 畫布改 `willReadFrequently`（放一般記憶體、不放顯示晶片）、用完的大畫布寬設 0 馬上釋放、少複製一份 104MB 的像素；算完檢查整張黑/透明（`_canvasLost`）→ `renderFullSafe` 等 0.6 秒重算一次、還是不行就報錯（不存黑圖）。介面一律用 `fullBlob(p)`（存完釋放畫布）。GPU 預覽被重置後會自己重建（`webglcontextrestored`，以前會一直停在很慢的 CPU 預覽）。存沖繩夏日 6.7 秒 → 3～4 秒；新舊輸出平均差 0.2～0.66（最大 9，CPU/GPU 畫柔焦的差別），跟預覽的差跟以前一樣
+  - **柔焦**：`_blurSmall` 只做到「縮小再放大 2 倍」那層，直接放大疊回（不再開兩張原尺寸畫布）；跟舊版最多差 1
+  - **光暈挑亮處改在顯示晶片做**（`_bloomGPU`，獨立 WebGL 畫布；只用在預覽，存檔照舊 CPU）：原本每格 getImageData 讀回像素要等顯示晶片全部畫完 → 光暈這步每格 43ms → 3ms、放手後完整畫質那格 81→13ms。拖曳每秒 13 → 18 格（剩下卡在瀏覽器裡 WebGL 跟 2D 畫布之間的同步，每多一步就多幾毫秒，跟解析度無關；要再快得把柔焦＋光暈整段在同一個 WebGL 裡做）。預覽新舊平均差 ≤0.14、最大 4
+  - 預覽用的暫存畫布重複用（`_tmpCanvas`，`POOL_MAX` 以下才用）：桌機量不出差，iPhone 少配置畫布記憶體
+  - **鏡頭**（結果逐像素一樣：跑道、巷子、草莓園 × 9 種光圈/鏡頭組合最大差 0）：
+    - 跟光圈無關的只算一次、掛在 `lb` 上：人像的邊（`edgeC`，原本每撥一格重算 0.25 秒）、補洞的背景（`ppC`/`_lensPPCore`）、柔光層（`glowC`）
+    - 散景記住 12 組（`lb.bc`，LRU，`LENS_BOKEH_KEEP`）：拖曳快速版跟放手完整版不再互相蓋掉；合成結果記 2 張（`photo._lensOut` 陣列）
+    - **預先算光圈**（`_lensPrefetchSoon`）：完整版算好、手 400ms 沒動 → 從目前這格往兩邊把每格的快速版算起來，最後算左右兩格完整版；手一碰（pointerdown/touchstart/input/keydown/wheel）就暫停；輪廓精修還沒好不算
+    - **景深整理搬到背景執行緒**（`_lensBaseBuild` → Blob worker，`_lensBaseCore` 等函式原封不動 toString 進去，載入時抓住原函式 `_LENS_CORE_FNS`；開不了 worker 改主執行緒）：`_lensSnap` 每次 1.25 秒＋輪廓的邊＋補洞都不在主執行緒。`_lensBase` 改成「有能用的就回傳、沒有回 null 並開始算」，輪廓精修中先用舊的；算好 `FL_HOOKS.lensReady` 重畫。`lensPrepare` 會等它（下載不會漏鏡頭）。提示字在算好前顯示「套用景深…」（`lensBaseReady`）。放大的高解析度 key 加 `lb.gen`
+    - 拖光圈每秒 1.4 → 15 格（剛開好還沒預先算完時第一次撥到的那格約 4 格）；鏡頭開著拖其他轉盤 9.5 → 17～22 格、放手後 0.78 → 0.08 秒；第一次開鏡頭主執行緒最久卡 3.0 → 0.7 秒、AI 之後總共卡 6.9 → 1.5 秒（AI 好了約 2 秒後才套上散景，這段可以操作）
+  - 測試：`mobile_lens_test` 改成等散景算好（`cur()._lb.bokeh && !cur()._lbJob`）再量；跑道真照片＋合成照片各 27 項、`mobile_zoom_test` 28 項、`mobile_feature_test` 140 項全過（無頭軟體 GPU 約 11 分鐘）
+  - 量測工具注意：包一層計時的函式如果被 worker 用 toString 拿去，worker 會壞掉退回主執行緒（所以 `_LENS_CORE_FNS` 在載入時就抓）；比對新舊輸出要固定 `photo.seed`（漏光/灰塵位置）跟 Math.random（顆粒）
 - v8.5（2026-12-06）：**鏡頭人像模式：人旁邊的牆／招牌跟著背景一起糊＋散景不再偶爾整張變黑**（lens.js?v=12、兩版 sw.js）
   - 起因：朗軒的巷子照「左邊好像沒有一起光圈到」：右邊的店整片化開，左邊柱子、招牌、最左邊的牆幾乎清楚
   - 原因：AI 景深把人旁邊的柱子、招牌判斷成只在人後面 30～40cm（實際一兩公尺）→ 照公式只糊一點點；最左邊的牆 AI 判斷比人近 → 近景不糊（v8.3）就完全不糊
@@ -181,7 +195,7 @@ https://larry820227-cool.github.io/filmlab/
 5. 復原/重做、自動保存（目前重新整理就會遺失照片與調整）
 
 ## 已知限制
-- 拖曳時仍不夠順：每格最貴的是 `applyBloom`（約 50～120ms，讀回像素）與 `applyGradeDetail`（CPU 約 150ms）。要像 Lightroom 一樣順，要把光暈/柔焦/局部亮暗/清晰度整段搬到 GPU，且維持與 CPU 下載輸出一致
+- 拖曳時仍不夠順：v8.6 光暈已不讀回像素，剩下是每一步在 WebGL 跟 2D 畫布之間同步的固定成本（沖繩夏日每格約 45ms，跟解析度關係不大）。要像 Lightroom 一樣順，要把柔焦/光暈/顆粒整段放進同一個 WebGL（模糊要跟 canvas 'high' 縮放一致，存檔也要同一套）
 - 效能量測：無頭 Edge 預設是軟體 GPU（swiftshader），數字會失真；量速度要加 `--use-angle=d3d11` 用實體顯示卡
 - 8-bit 管線（JPEG），大幅拉亮暗部可能有色階斷層
 - 沒有自動選天空/人物、去除雜物、降噪、鏡頭校正

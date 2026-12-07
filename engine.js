@@ -426,7 +426,7 @@ function applyGradeDetail(canvas,g){
   const w=canvas.width, h=canvas.height, R=detailRadii(w,h);
   const c=canvas.getContext('2d');
   const img=c.getImageData(0,0,w,h), d=img.data;
-  const bl=f=>makeBlurred(canvas,f).getContext('2d').getImageData(0,0,w,h).data;
+  const bl=f=>blurredData(canvas,f);
   const Bs=(g.hi||g.sh)?bl(R.tone):null, T=Bs?localToneTable(g):null;
   const Bd=g.dehaze?bl(R.dehaze):null, Bc=g.clar?bl(R.clar):null, Bt=g.tex?bl(R.tex):null;
   const A=DETAIL_A, kd=g.dehaze/100, kc=g.clar/100*0.9, kt=g.tex/100*0.8;
@@ -595,6 +595,9 @@ function gpuInit(){
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
     cvs.addEventListener('webglcontextlost',e=>{ e.preventDefault(); GPU.ok=false; if(FL_HOOKS.gpuLost) FL_HOOKS.gpuLost(true); });
+    /* v8.6：顯示晶片被重置（存大圖記憶體不夠等）後瀏覽器會還原 → 重建，預覽回到 GPU（以前會一直停在很慢的 CPU 預覽） */
+    cvs.addEventListener('webglcontextrestored',()=>{ if(GPU.canvas!==cvs) return; GPU.gl=null; GPU.srcRef=null; GPU.lutRef=null; GPU.ttKey=null; GPU.fails=0;
+      if(gpuInit() && FL_HOOKS.gpuLost) FL_HOOKS.gpuLost(true); });
     GPU.ok=true;
     return true;
   }catch(err){
@@ -629,12 +632,13 @@ function gpuColor(srcCanvas,settings,work){
     if(g && !gradeDetailNeutral(g)){
       const R=detailRadii(w,h);
       _gpuUpload(2,GPU.t.base,work);
-      if(g.dehaze) _gpuUpload(3,GPU.t.bd,makeBlurred(work,R.dehaze));
-      if(g.clar)   _gpuUpload(4,GPU.t.bc,makeBlurred(work,R.clar));
-      if(g.tex)    _gpuUpload(5,GPU.t.bt,makeBlurred(work,R.tex));
+      const pk=w*h<=POOL_MAX?'det':null, upB=(u,t,f)=>{ const b=makeBlurred(work,f,pk&&pk+u); _gpuUpload(u,t,b); _tmpFree(pk,b); };
+      if(g.dehaze) upB(3,GPU.t.bd,R.dehaze);
+      if(g.clar)   upB(4,GPU.t.bc,R.clar);
+      if(g.tex)    upB(5,GPU.t.bt,R.tex);
       const toneOn=!!(g.hi||g.sh);
       if(toneOn){
-        _gpuUpload(6,GPU.t.bs,makeBlurred(work,R.tone));
+        upB(6,GPU.t.bs,R.tone);
         if(GPU.ttKey!==g.hi+','+g.sh){
           const T=localToneTable(g), px=new Uint8Array(256*4);
           for(let i=0;i<256;i++){ const v=Math.round(T[i]*256); px[i*4]=v>>8; px[i*4+1]=v&255; px[i*4+3]=255; }
@@ -842,61 +846,148 @@ function presetPixelPass(imgData,p,o){
 }
 
 /* ── 質感圖層 ── */
-/* 縮小再放大＝通用模糊（不用 ctx.filter，舊版 iOS Safari 也支援） */
-function makeBlurred(src,strength){
+/* 縮小再放大＝通用模糊（不用 ctx.filter，舊版 iOS Safari 也支援）
+   _blurSmall 只做到「縮小後放大 2 倍」那一層：要疊回大圖的（柔焦）直接放大畫上去，不另外開一張原尺寸的畫布
+   （v8.6：存 2600 萬畫素時一張原尺寸畫布 100MB，柔焦一次開兩張，連存兩次顯示晶片記憶體爆掉 → 整張黑）
+   用完的暫存畫布寬設 0 馬上釋放，不等垃圾回收 */
+/* 預覽每一格都要的暫存畫布重複用（pk＝名字），不要每格新開十幾張（開畫布、配顯示晶片記憶體本身就慢）。
+   只給預覽大小用；存大圖的照舊用完就丟 */
+const _POOL=new Map();
+function _tmpCanvas(pk,w,h){
+  if(!pk) { const c=document.createElement('canvas'); c.width=w; c.height=h; return c; }
+  let c=_POOL.get(pk); if(!c){ c=document.createElement('canvas'); _POOL.set(pk,c); }
+  if(c.width!==w || c.height!==h){ c.width=w; c.height=h; }
+  return c;
+}
+function _tmpFree(pk,c){ if(!pk) c.width=0; }
+function _blurSmall(src,strength,pk){
   const w=src.width,h=src.height;
   const f=Math.max(2,strength);
   const sw=Math.max(1,Math.round(w/f)), sh=Math.max(1,Math.round(h/f));
-  const a=document.createElement('canvas');a.width=sw;a.height=sh;
-  const ac=a.getContext('2d');ac.imageSmoothingEnabled=true;ac.imageSmoothingQuality='high';
+  const a=_tmpCanvas(pk&&pk+'a',sw,sh);
+  const ac=a.getContext('2d');ac.imageSmoothingEnabled=true;ac.imageSmoothingQuality='high';ac.globalCompositeOperation='copy';
   ac.drawImage(src,0,0,sw,sh);
-  const b=document.createElement('canvas');b.width=Math.max(1,sw*2);b.height=Math.max(1,sh*2);
-  const bc=b.getContext('2d');bc.imageSmoothingEnabled=true;bc.imageSmoothingQuality='high';
+  const b=_tmpCanvas(pk&&pk+'b',Math.max(1,sw*2),Math.max(1,sh*2));
+  const bc=b.getContext('2d');bc.imageSmoothingEnabled=true;bc.imageSmoothingQuality='high';bc.globalCompositeOperation='copy';
   bc.drawImage(a,0,0,b.width,b.height);
-  const out=document.createElement('canvas');out.width=w;out.height=h;
-  const oc=out.getContext('2d');oc.imageSmoothingEnabled=true;oc.imageSmoothingQuality='high';
+  _tmpFree(pk,a);
+  return b;
+}
+function makeBlurred(src,strength,pk){
+  const w=src.width,h=src.height;
+  const b=_blurSmall(src,strength,pk);
+  const out=_tmpCanvas(pk&&pk+'o',w,h);
+  const oc=out.getContext('2d');oc.imageSmoothingEnabled=true;oc.imageSmoothingQuality='high';oc.globalCompositeOperation='copy';
   oc.drawImage(b,0,0,w,h);
+  _tmpFree(pk,b);
   return out;
+}
+const POOL_MAX=4.2e6;   /* 比這大（存大圖、放大的高解析度）不放進重複用的畫布 */
+/* 模糊後讀像素（讀完畫布馬上釋放） */
+function blurredData(src,strength){
+  const o=makeBlurred(src,strength), d=o.getContext('2d').getImageData(0,0,o.width,o.height).data;
+  o.width=0; return d;
 }
 function applySoft(canvas,amt){
   if(amt<=0)return;
-  const a=Math.min(1,amt/100), c=canvas.getContext('2d'), u=canvas.width/900;
-  const blur1=makeBlurred(canvas,Math.max(2,u*(3+5*a)));
-  const blur2=makeBlurred(canvas,Math.max(3,u*(9+15*a)));
+  const a=Math.min(1,amt/100), c=canvas.getContext('2d'), w=canvas.width, h=canvas.height, u=w/900;
+  const pk=w*h<=POOL_MAX?'soft':null;
+  const blur1=_blurSmall(canvas,Math.max(2,u*(3+5*a)),pk&&pk+'1');
+  const blur2=_blurSmall(canvas,Math.max(3,u*(9+15*a)),pk&&pk+'2');
   c.save();
+  c.imageSmoothingEnabled=true; c.imageSmoothingQuality='high';
   c.globalAlpha=0.5*Math.pow(a,0.55);
-  c.drawImage(blur1,0,0);
+  c.drawImage(blur1,0,0,w,h);
   c.globalCompositeOperation='lighten';
   c.globalAlpha=0.65*Math.pow(a,0.6);
-  c.drawImage(blur2,0,0);
+  c.drawImage(blur2,0,0,w,h);
   c.restore();
+  _tmpFree(pk,blur1); _tmpFree(pk,blur2);
 }
-/* ref＝[寬,高]：拖曳中的低解析預覽傳完整尺寸進來，光暈擴散範圍照完整畫質算，放手時才不會跳 */
-function applyBloom(canvas,amt,ref){
+/* v8.6 光暈「挑出亮的地方」改在顯示晶片做（預覽用）：原本要把畫面從顯示晶片讀回來算（getImageData），
+   每一格都要等顯示晶片把前面全部畫完 → 拖轉盤時最慢的一步。存檔（renderFullCanvas）照舊在 CPU 算 */
+const GPU_FS_BLOOM=GPU_PREC+`uniform sampler2D src; uniform float th;
+void main(){
+  vec3 c=texture2D(src,uv).rgb*255.0;
+  float l=dot(c,vec3(0.299,0.587,0.114));
+  float k=l<=th?0.0:(l-th)/(255.0-th);
+  gl_FragColor=vec4(c*(k*k)/255.0,1.0);
+}`;
+const BLOOM={tried:false, gl:null};
+function _bloomGL(){
+  if(BLOOM.tried) return BLOOM.gl;
+  BLOOM.tried=true;
+  try{
+    const cvs=document.createElement('canvas');
+    const gl=cvs.getContext('webgl',{preserveDrawingBuffer:true,premultipliedAlpha:false,antialias:false,alpha:false});
+    if(!gl) return null;
+    const sh=(t,src)=>{ const o=gl.createShader(t); gl.shaderSource(o,src); gl.compileShader(o); if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+    const p=gl.createProgram(); gl.attachShader(p,sh(gl.VERTEX_SHADER,GPU_VS)); gl.attachShader(p,sh(gl.FRAGMENT_SHADER,GPU_FS_BLOOM));
+    gl.bindAttribLocation(p,0,'p'); gl.linkProgram(p); if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+    const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);
+    gl.useProgram(p);
+    BLOOM.gl={gl,cvs,p,t,uSrc:gl.getUniformLocation(p,'src'),uTh:gl.getUniformLocation(p,'th'),maxTex:gl.getParameter(gl.MAX_TEXTURE_SIZE)};
+    cvs.addEventListener('webglcontextlost',e=>{ e.preventDefault(); BLOOM.gl=null; });
+    cvs.addEventListener('webglcontextrestored',()=>{ BLOOM.tried=false; });
+  }catch(err){ console.warn('光暈 GPU 停用：',err); BLOOM.gl=null; }
+  return BLOOM.gl;
+}
+/* 回傳畫好「亮的地方」的小畫布（sw×sh，WebGL 畫布）；不行就回 null 走 CPU */
+function _bloomGPU(canvas,sw,sh,th){
+  const B=_bloomGL(); if(!B) return null;
+  if(canvas.width>B.maxTex || canvas.height>B.maxTex) return null;
+  try{
+    const gl=B.gl;
+    if(B.cvs.width!==sw || B.cvs.height!==sh){ B.cvs.width=sw; B.cvs.height=sh; }
+    gl.viewport(0,0,sw,sh); gl.useProgram(B.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,B.t);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
+    gl.uniform1i(B.uSrc,0); gl.uniform1f(B.uTh,th);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    if(gl.getError()!==gl.NO_ERROR || gl.isContextLost()) return null;
+    return B.cvs;
+  }catch(err){ return null; }
+}
+/* ref＝[寬,高]：拖曳中的低解析預覽傳完整尺寸進來，光暈擴散範圍照完整畫質算，放手時才不會跳
+   gpu＝預覽：挑亮處在顯示晶片做（不讀回像素） */
+function applyBloom(canvas,amt,ref,gpu){
   if(amt<=0)return;
   const w=canvas.width,h=canvas.height;
   const rw=ref?ref[0]:w, rh=ref?ref[1]:h;
-  const small=document.createElement('canvas');
-  small.width=Math.max(1,Math.round(rw*0.25));small.height=Math.max(1,Math.round(rh*0.25));
-  const s=small.getContext('2d');
-  s.drawImage(canvas,0,0,small.width,small.height);
-  const id=s.getImageData(0,0,small.width,small.height),d=id.data;
+  const sw=Math.max(1,Math.round(rw*0.25)), sh=Math.max(1,Math.round(rh*0.25));
   const th=200-amt*0.55;
-  for(let i=0;i<d.length;i+=4){
-    const l=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];
-    const k=l<=th?0:(l-th)/(255-th),kk=k*k;
-    d[i]*=kk;d[i+1]*=kk;d[i+2]*=kk;
+  const pk=w*h<=POOL_MAX?'bloom':null;
+  let small=gpu?_bloomGPU(canvas,sw,sh,th):null, own=false;
+  if(!small){
+    own=true; small=_tmpCanvas(pk&&pk+'s',sw,sh);
+    const s=small.getContext('2d'); s.globalCompositeOperation='copy';
+    s.drawImage(canvas,0,0,small.width,small.height);
+    const id=s.getImageData(0,0,small.width,small.height),d=id.data;
+    for(let i=0;i<d.length;i+=4){
+      const l=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];
+      const k=l<=th?0:(l-th)/(255-th),kk=k*k;
+      d[i]*=kk;d[i+1]*=kk;d[i+2]*=kk;
+    }
+    s.putImageData(id,0,0);
   }
-  s.putImageData(id,0,0);
   const c=canvas.getContext('2d');
   const alpha=Math.min(1,amt/100);
   c.save();
   c.globalCompositeOperation='screen';
-  const bloomA=makeBlurred(small,2);
-  const bloomB=makeBlurred(small,5);
+  const bloomA=makeBlurred(small,2,pk&&pk+'A');
+  const bloomB=makeBlurred(small,5,pk&&pk+'B');
   c.globalAlpha=alpha*0.7;c.drawImage(bloomA,0,0,w,h);
   c.globalAlpha=alpha*0.55;c.drawImage(bloomB,0,0,w,h);
   c.restore();
+  if(own) _tmpFree(pk,small);
+  _tmpFree(pk,bloomA); _tmpFree(pk,bloomB);
 }
 /* 漏光：種子隨機的橘紅光斑 */
 function applyLeak(canvas,amt,rng){
@@ -1232,7 +1323,7 @@ function pipeline(sourceImgData, settings, seed, withFrame, srcCanvas, meta){
   const rng=mulberry32(seed||12345);
   applySoft(work,o.soft*k);
   const fin=meta&&meta.finishAt;
-  applyBloom(work,o.bloom*k,fin);
+  applyBloom(work,o.bloom*k,fin,GPU.ok);
   applyLeak(work,(o.leak||0)*k,rng);
   let out=work;
   if(fin){
@@ -1292,16 +1383,20 @@ function isNoOp(st){
     && st.crop.aspect==='orig' && st.crop.angle===0 && st.crop.rot90===0 && !masksActive(st.masks)
     && !(st.lens && st.lens.f>0);
 }
-/* 全解析度輸出（一律走 CPU）。frameNo＝邊框上印的張數 */
+/* 全解析度輸出（一律走 CPU）。frameNo＝邊框上印的張數
+   v8.6：大圖（2600 萬畫素一張畫布 100MB）用完的畫布馬上釋放；算完檢查是不是整張黑／透明
+   （顯示晶片記憶體不夠被重置時畫布內容會不見）→ 標 _lost，renderFullSafe 會重算 */
 function renderFullCanvas(photo,frameNo){
-  let src=prepareSource(photo,null);
+  const src0=prepareSource(photo,null);
+  let src=src0;
   if(typeof lensApplySource==='function') src=lensApplySource(photo,photo.settings,src,true)||src;   /* v7.0 鏡頭（要先 lensPrepare） */
-  const data=src.getContext('2d').getImageData(0,0,src.width,src.height);
+  const copy=src.getContext('2d').getImageData(0,0,src.width,src.height);
+  src0.width=0; if(src!==src0) src.width=0;
+  const expect=_sampleMean(copy.data);
   const o=photo.settings.opts;
   const work=document.createElement('canvas');
-  work.width=data.width;work.height=data.height;
-  const c=work.getContext('2d');
-  const copy=new ImageData(new Uint8ClampedArray(data.data),data.width,data.height);
+  work.width=copy.width;work.height=copy.height;
+  const c=work.getContext('2d',{willReadFrequently:true});   /* 大圖放在一般記憶體算（不放顯示晶片：不會因為顯示晶片被重置而整張不見） */
   const f=findFilm(photo.settings.filmId)||PRESETS[0];
   if(f.type==='lut'){ lutPixelPass(copy,o,f); }
   else{ presetPixelPass(copy,f,o); }
@@ -1317,10 +1412,40 @@ function renderFullCanvas(photo,frameNo){
   applyGrain(work,o.grain*k);
   applyDust(work,o.dust*k,rng);
   applyVignette(work,o.vig*k);
+  const lost=_canvasLost(work,expect);
   if(photo.settings.deco.dateOn){
     drawDateStamp(c,work.width,work.height,resolveDate(photo,photo.settings.deco));
   }
-  return addFrame(work,photo.settings.deco,frameNo||1);
+  const out=addFrame(work,photo.settings.deco,frameNo||1);
+  if(out!==work) work.width=0;
+  out._lost=lost;
+  return out;
+}
+/* 原圖大概多亮（每隔幾千個像素取一點） */
+function _sampleMean(d){
+  let m=0,n=0; const step=4*997;
+  for(let i=0;i<d.length;i+=step){ m+=d[i]+d[i+1]+d[i+2]; n++; }
+  return n?m/n/3:0;
+}
+/* 畫布內容不見了嗎：內容被清掉會變成全透明，或原圖不黑卻整張黑 */
+function _canvasLost(cv,expect){
+  try{ const x=cv.getContext('2d'); if(x.isContextLost && x.isContextLost()) return true; }catch(e){}
+  const s=document.createElement('canvas'); s.width=16; s.height=12;
+  const x=s.getContext('2d'); x.drawImage(cv,0,0,16,12);
+  const d=x.getImageData(0,0,16,12).data; s.width=0;
+  let m=0,al=0; const n=d.length/4;
+  for(let i=0;i<d.length;i+=4){ m+=d[i]+d[i+1]+d[i+2]; al+=d[i+3]; }
+  return al/n<250 || (m/n/3<0.5 && expect>3);
+}
+/* 存檔用：內容不見就放掉、等一下重算一次；還是不行就回報錯誤（不存黑圖） */
+async function renderFullSafe(photo,frameNo){
+  for(let k=0;;k++){
+    const c=renderFullCanvas(photo,frameNo);
+    if(!c._lost) return c;
+    c.width=0;
+    if(k>=1) throw new Error('記憶體不夠，存出來會是黑的；請重新整理網頁再存一次');
+    await new Promise(r=>setTimeout(r,600));
+  }
 }
 
 /* ════════════════════════════════════════
@@ -1395,8 +1520,8 @@ function maskAlpha(m,W,H){
     }
     x.globalCompositeOperation='source-over';
     const fe=(m.feather==null?50:m.feather)/100;
-    const src=fe>0.02 ? makeBlurred(c,Math.max(2,fe*0.04*long)) : c;
-    const d=src.getContext('2d').getImageData(0,0,W,H).data;
+    const d=fe>0.02 ? blurredData(c,Math.max(2,fe*0.04*long)) : x.getImageData(0,0,W,H).data;
+    c.width=0;
     const flow=Math.min(1,Math.max(0,(m.flow==null?100:m.flow)/100));
     for(let i=0;i<A.length;i++) A[i]=d[i*4+3]/255*flow;
   }
@@ -1451,7 +1576,7 @@ function applyMasks(canvas,masks){
   let blurD=null;
   if(list.some(m=>m.adj.clar)){
     const R=detailRadii(W,H);
-    blurD=makeBlurred(canvas,R.clar).getContext('2d').getImageData(0,0,W,H).data;
+    blurD=blurredData(canvas,R.clar);
   }
   for(const m of list){
     const A=maskAlpha(m,W,H), lut=bakeMaskLUT(m.adj), N=lut.size, NN=N*N, L=lut.data, N1=N-1, s=N1/255;

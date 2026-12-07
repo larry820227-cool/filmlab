@@ -66,7 +66,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await swipe(-16); await settle();
   const f1 = await page.evaluate(() => cur().settings.lens.f);
   ok(f1 === 1.4, `撥一格光圈 → f/1.4（實際 ${f1}）`);
-  await page.waitForFunction('cur().depth', { timeout: 300000 }); await wait(400); await settle();
+  /* v8.6 景深整理改在背景執行緒：AI 好了之後約 1～3 秒才套上散景 → 等散景算好再量 */
+  await page.waitForFunction('cur().depth && cur()._lb && cur()._lb.bokeh && !cur()._lbJob', { timeout: 300000 }); await wait(400); await settle();
   const t0 = await page.evaluate(() => ({ ms: Math.round(cur().depthMs), faces: cur().faces.length, dist: lensDistNow(cur()), hint: $('lensHint').textContent, mod: document.querySelector('#mobileTabbar button[data-tab="lens"]').classList.contains('mod') }));
   console.log(`  AI：${t0.ms}ms，人臉 ${t0.faces} 張，自動距離 ${t0.dist.toFixed(2)}m，提示「${t0.hint}」`);
   ok(/對焦在/.test(t0.hint), '提示會說對焦在哪、距離多少');

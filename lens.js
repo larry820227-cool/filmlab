@@ -280,7 +280,7 @@ function ensureDepth(photo){
     if(single || !faces.length){
       _lensStatus(single?'找人像輪廓…（第一次要下載 AI，約 49MB）':'找主體…（第一次要下載 AI，約 49MB）');
       try{ photo.matte=await _lensMatte(img); photo.matteSubj=!single; }catch(err){ console.warn('人像輪廓失敗（照一般方式算）',err); }
-      if(photo.matte) photo._matteRefine=_lensMatteRefine(photo,img).catch(err=>console.warn('輪廓精修失敗（用第一段的）',err));
+      if(photo.matte) photo._matteRefine=_lensMatteRefine(photo,img).catch(err=>console.warn('輪廓精修失敗（用第一段的）',err)).then(()=>{ photo._mrDone=true; if(photo._pfBk && lensActive(photo.settings)) _lensPrefetchSoon(photo); });
     }
     photo.depth=dc; photo.depthMs=performance.now()-t0;
     _lensStatus('');
@@ -325,8 +325,9 @@ function _guided(I,P,w,h,r,eps){
    AI 遠近圖在人和背景交界是一段「漸層」→ 頭髮、肩膀邊緣會變半糊。
    只在遠近有落差的地方做：看周圍 13×13 的點，顏色跟自己越像的權重越大，取遠近值的「中位數」
    → 交界變成乾淨的一刀，切在照片顏色真正變化的地方（不會有半糊的中間值） */
-const _WMF_C=(()=>{ const t=new Float32Array(12289); for(let i=0;i<t.length;i++) t[i]=Math.exp(-(i*16)/(2*20*20)); return t; })();
-const _WMF_M=(()=>{ const t=new Float32Array(257); for(let i=0;i<t.length;i++) t[i]=Math.exp(-((i/256)**2)/(2*0.15*0.15)); return t; })();
+function _mkWMF_C(){ const t=new Float32Array(12289); for(let i=0;i<t.length;i++) t[i]=Math.exp(-(i*16)/(2*20*20)); return t; }
+function _mkWMF_M(){ const t=new Float32Array(257); for(let i=0;i<t.length;i++) t[i]=Math.exp(-((i/256)**2)/(2*0.15*0.15)); return t; }
+const _WMF_C=_mkWMF_C(), _WMF_M=_mkWMF_M();
 /* M（單人照才有）＝人像輪廓：鄰居「是不是人」跟自己一樣才算數 → 交界切在輪廓上，顏色相近（黑髮配暗背景）也切得準 */
 function _lensSnap(rgb,P,w,h,iters,M){
   const R=6, NB=64, hist=new Float32Array(NB), hsum=new Float32Array(NB);
@@ -363,19 +364,57 @@ function _lensSnap(rgb,P,w,h,iters,M){
 }
 /* v8.3：MODNet 時代的四個輪廓補丁（_lensMatteFar 拿掉人後面的遠東西／_lensMatteExtend 補漏掉的外套／_lensMatteHoles 補洞／_lensMatteNear 補細帶子）
    換成 BiRefNet-lite 後逐一用 16 張標準答案測過：每一條都會把背景補進來或把人削掉，好處很小 → 全部拿掉 */
+/* v8.6 景深對齊（_lensSnap 每次 1～2 秒）、輪廓的邊、補洞的背景都搬到背景執行緒算，算的時候畫面照常可以操作：
+   原本第一次開鏡頭、輪廓精修好的時候各卡住 2～3 秒。算好 → FL_HOOKS.lensReady 重畫
+   _lensBase：回傳現在能用的（裁切一樣；輪廓精修中先用舊的），還沒好回 null（先照原樣顯示） */
+let _lensBaseGen=0;
 function _lensBase(photo){
-  const key=JSON.stringify(photo.settings.crop);
-  if(photo._lb && photo._lb.key===key && photo._lb.depth===photo.depth && photo._lb.matte===photo.matte) return photo._lb;
-  const src=prepareSource(photo,LENS_RES), w=src.width, h=src.height;
-  const dep=prepareSource(photo,LENS_RES,photo.depth);
-  const rgb=src.getContext('2d').getImageData(0,0,w,h).data;
-  const dd=dep.getContext('2d').getImageData(0,0,w,h).data;
+  const key=JSON.stringify(photo.settings.crop), lb=photo._lb;
+  if(!(lb && lb.key===key && lb.depth===photo.depth && lb.matte===photo.matte)) _lensBaseBuild(photo);
+  return (lb && lb.key===key && lb.depth===photo.depth) ? lb : null;
+}
+/* 介面用：景深整理好了沒（還沒好時提示字不要先顯示對焦/距離） */
+function lensBaseReady(photo){
+  const lb=photo&&photo._lb;
+  return !!(lb && lb.key===JSON.stringify(photo.settings.crop) && lb.depth===photo.depth);
+}
+/* 等到這張照片的景深整理好（下載前用） */
+function _lensBaseBuild(photo){
+  const key=JSON.stringify(photo.settings.crop), lb=photo._lb;
+  if(lb && lb.key===key && lb.depth===photo.depth && lb.matte===photo.matte) return Promise.resolve(lb);
+  const j=photo._lbJob;
+  if(j && j.key===key && j.depth===photo.depth && j.matte===photo.matte) return j.p;
+  const job={key,depth:photo.depth,matte:photo.matte}, first=!(lb && lb.key===key && lb.depth===photo.depth);
+  photo._lbJob=job;
+  if(first) _lensStatus('套用景深…');
+  job.p=new Promise(r=>setTimeout(r,0)).then(async()=>{
+    if(photo._lbJob!==job) return photo._lbJob?photo._lbJob.p:photo._lb;
+    if(JSON.stringify(photo.settings.crop)!==key) throw new Error('crop changed');
+    const src=prepareSource(photo,LENS_RES), w=src.width, h=src.height;
+    const rgb=src.getContext('2d').getImageData(0,0,w,h).data;
+    const dd=prepareSource(photo,LENS_RES,job.depth).getContext('2d').getImageData(0,0,w,h).data;
+    const md=job.matte?prepareSource(photo,LENS_RES,job.matte).getContext('2d').getImageData(0,0,w,h).data:null;
+    const big=prepareSource(photo,LENS_RES*2), bw=big.width, bh=big.height, bd=big.getContext('2d').getImageData(0,0,bw,bh).data; big.width=0;
+    const r=await _lensCoreRun({rgb,dd,md,bd,w,h,bw,bh});
+    if(photo._lbJob!==job) return photo._lbJob?photo._lbJob.p:photo._lb;
+    photo._lbJob=null;
+    photo._lb={key,depth:job.depth,matte:job.matte,w,h,src,rgb,disp:r.disp,lin:r.lin,M:r.M,bokeh:null,gen:++_lensBaseGen,
+               edgeC:r.M?r.edge:undefined, ppC:r.M?r.pp:null};
+    if(first && LENS.status==='套用景深…') _lensStatus('');
+    if(FL_HOOKS.lensReady) FL_HOOKS.lensReady(photo);
+    return photo._lb;
+  });
+  job.p.catch(err=>{ if(photo._lbJob===job) photo._lbJob=null; if(LENS.status==='套用景深…') _lensStatus(''); if(!/crop changed/.test(err&&err.message)) console.warn('鏡頭景深整理失敗',err); });
+  return job.p;
+}
+/* 純計算（主執行緒、背景執行緒共用同一份程式 → 結果一模一樣）
+   rgb/dd/md：800px 的照片、景深圖、人像輪廓（RGBA）；bd：1600px 的照片（算線性光） */
+function _lensBaseCore(rgb,dd,md,bd,w,h,bw,bh){
   const I=new Float32Array(w*h), P=new Float32Array(w*h);
   for(let i=0;i<w*h;i++){ I[i]=(0.299*rgb[i*4]+0.587*rgb[i*4+1]+0.114*rgb[i*4+2])/255; P[i]=dd[i*4]/255; }
   /* 單人照：人像輪廓對齊裁切；跟遠近圖對不上（輪廓裡有一堆遠的東西）就不用 */
   let M=null;
-  if(photo.matte){
-    const md=prepareSource(photo,LENS_RES,photo.matte).getContext('2d').getImageData(0,0,w,h).data;
+  if(md){
     M=new Float32Array(w*h); const pv=[];
     for(let i=0;i<w*h;i++){ M[i]=md[i*4]/255; if(M[i]>0.9) pv.push(P[i]); }
     if(pv.length<w*h*0.01) M=null;
@@ -392,15 +431,52 @@ function _lensBase(photo){
   const snapped=_lensSnap(rgb,P,w,h,2,M);
   const disp=_guided(I,snapped,w,h,1,0.0004);
   /* 線性光＋亮處還原（在 2 倍解析度做完再平均下來：小燈泡才不會先被縮小平均掉） */
-  const big=prepareSource(photo,LENS_RES*2), bw=big.width, bh=big.height, bd=big.getContext('2d').getImageData(0,0,bw,bh).data;
-  const lin=new Float32Array(w*h*3), cnt=new Float32Array(w*h);
+  const S2L=_mkS2L(), lin=new Float32Array(w*h*3), cnt=new Float32Array(w*h);
   for(let y=0;y<bh;y++){ const ty=Math.min(h-1,Math.floor(y*h/bh));
     for(let x=0;x<bw;x++){ const tx=Math.min(w-1,Math.floor(x*w/bw)), o=(y*bw+x)*4, t=ty*w+tx;
-      const r=_S2L[bd[o]], g=_S2L[bd[o+1]], b=_S2L[bd[o+2]], k=_lensExpandK(Math.max(r,g,b));
+      const r=S2L[bd[o]], g=S2L[bd[o+1]], b=S2L[bd[o+2]], k=_lensExpandK(Math.max(r,g,b));
       lin[t*3]+=r*k; lin[t*3+1]+=g*k; lin[t*3+2]+=b*k; cnt[t]++; } }
   for(let i=0;i<w*h;i++){ const c=cnt[i]||1; lin[i*3]/=c; lin[i*3+1]/=c; lin[i*3+2]/=c; }
-  photo._lb={key,depth:photo.depth,matte:photo.matte,w,h,src,rgb,disp,lin,M,bokeh:null};
-  return photo._lb;
+  /* 有輪廓：人像模式要的邊（_lensEdgePrep）、補好洞的背景（_lensPPCore）也先算好（都跟光圈無關） */
+  const edge=M?_lensEdgePrep(rgb,M,w,h):null, pp=M?_lensPPCore(lin,M,w,h):null;
+  return {disp,lin,M,edge,pp};
+}
+/* 人像模式：人的範圍（再外擴 1px）挖掉，背景顏色用旁邊的補起來（_pushPull）
+   v8.3 前外擴畫面 0.5%（MODNet 輪廓不準才要擴那麼多），會把手臂跟身體中間的窄縫整條挖掉、補成遠處的亮色
+   補洞要在「還沒做亮處還原」的亮度上做，補完再還原：逆光的髮絲邊很亮，還原後是十幾倍 → 直接拿來補，補出來的背景會整片發亮 */
+function _lensPPCore(lin,M,w,h){
+  const n=w*h, hole=new Float32Array(n);
+  for(let i=0;i<n;i++) hole[i]=M[i]>0.03?1:0;
+  const hb=_boxMean(hole,w,h,Math.max(1,Math.round(Math.max(w,h)/800))), known=new Float32Array(n);
+  for(let i=0;i<n;i++) known[i]=hb[i]>0.001?0:1;
+  const Lc=new Float32Array(n*3);
+  for(let i=0;i<n;i++){ const r=lin[i*3], g=lin[i*3+1], b=lin[i*3+2], k=1/(1+0.94*Math.max(r,g,b)); Lc[i*3]=r*k; Lc[i*3+1]=g*k; Lc[i*3+2]=b*k; }
+  const Lf=_pushPull(Lc,3,known,w,h), LIN=Float32Array.from(lin);
+  for(let i=0;i<n;i++) if(!known[i]){ const r=Lf[i*3], g=Lf[i*3+1], b=Lf[i*3+2], k=_lensExpandK(Math.max(r,g,b)); LIN[i*3]=r*k; LIN[i*3+1]=g*k; LIN[i*3+2]=b*k; }
+  return {known,LIN};
+}
+/* 背景執行緒：把上面用到的函式原封不動放進去（Blob worker，不用另外的檔案）；開不了就在主執行緒算 */
+const _LENS_CORE_FNS=[_boxMean,_guided,_mkWMF_C,_mkWMF_M,_mkS2L,_lensSnap,_lensExpandK,_pushPull,_lensEdgePrep,_lensPPCore,_lensBaseCore];   /* 載入時就抓住原本的函式（之後被包一層也不影響） */
+function _lensCoreSrc(){
+  const fns=_LENS_CORE_FNS;
+  return 'const LENS_PP_K='+LENS_PP_K+';\nconst _WMF_C=_mkWMF_C(), _WMF_M=_mkWMF_M();\n'+fns.map(f=>f.toString()).join('\n')+
+    '\nonmessage=e=>{ const d=e.data; try{ const r=_lensBaseCore(d.rgb,d.dd,d.md,d.bd,d.w,d.h,d.bw,d.bh); const t=new Set();'+
+    ' for(const a of [r.disp,r.lin,r.M,r.edge&&r.edge.E,r.edge&&r.edge.FB,r.edge&&r.edge.AB,r.pp&&r.pp.known,r.pp&&r.pp.LIN]) if(a) t.add(a.buffer);'+
+    ' postMessage({ok:true,r},[...t]); }catch(err){ postMessage({ok:false,err:String(err&&err.stack||err)}); } };';
+}
+function _lensCoreRun(m){
+  const sync=()=>_lensBaseCore(m.rgb,m.dd,m.md,m.bd,m.w,m.h,m.bw,m.bh);
+  let wk=null;
+  try{ if(!LENS.coreURL) LENS.coreURL=URL.createObjectURL(new Blob([_lensCoreSrc()],{type:'text/javascript'})); wk=new Worker(LENS.coreURL); }catch(err){ wk=null; }
+  if(!wk) return new Promise(r=>setTimeout(r,0)).then(sync);
+  return new Promise((res,rej)=>{
+    let done=false;
+    const fallback=why=>{ if(done) return; done=true; try{ wk.terminate(); }catch(e){} console.warn('景深整理改在主執行緒算：',why); try{ res(sync()); }catch(err){ rej(err); } };
+    wk.onmessage=e=>{ if(done) return; if(!e.data.ok) return fallback(e.data.err); done=true; wk.terminate(); res(e.data.r); };
+    wk.onerror=e=>{ e.preventDefault&&e.preventDefault(); fallback(e.message||'worker error'); };
+    /* 複製過去（不轉移）：背景執行緒出錯時主執行緒還要用同一份資料重算 */
+    wk.postMessage({rgb:m.rgb,dd:m.dd,md:m.md,bd:m.bd,w:m.w,h:m.h,bw:m.bw,bh:m.bh});
+  });
 }
 /* 原圖上的點（0～1）→ 裁切旋轉後的位置（0～1），跟 prepareSource 同一套幾何 */
 function lensMapPoint(photo,u,v){
@@ -464,6 +540,7 @@ function _lensFocusAt(lb,fx,fy){
 /* 對焦點的視差 */
 function lensFocusDisp(photo){
   const L=photo.settings.lens, lb=_lensBase(photo);
+  if(!lb) return 0.5;
   return (L.fx==null) ? _lensAutoFocus(photo,lb) : _lensFocusAt(lb,L.fx,L.fy);
 }
 
@@ -550,8 +627,8 @@ function _lensGL(){
   return LENS.gl;
 }
 const _L2S=new Uint8ClampedArray(4096);
-const _S2L=new Float32Array(256);
-for(let i=0;i<256;i++) _S2L[i]=Math.pow(i/255,2.2);
+function _mkS2L(){ const t=new Float32Array(256); for(let i=0;i<256;i++) t[i]=Math.pow(i/255,2.2); return t; }
+const _S2L=_mkS2L();
 for(let i=0;i<4096;i++) _L2S[i]=Math.round(Math.pow(i/4095,1/2.2)*255);
 /* 亮處還原成「真的很亮」：JPEG 把燈泡、反光都壓在白色，真的光比白色亮十幾倍 → 散景光斑才會又亮又圓
    e = l/(1−0.94m)（m＝最亮的色版，最多 16.7 倍）；反過來 l = e/(1+0.94m_e)，清楚的地方來回一次完全不變 */
@@ -593,7 +670,8 @@ function _lensBokehCPU(w,h,L,coc,T,rmax,nS,kn){
   return out;
 }
 const LENS_LAYER_R=10, LENS_LAYER_R_FAST=5;   /* 散景層上的最大模糊半徑（超過就降解析度）；FAST＝手指還在拖時的快速預覽 */
-const LENS_GPU_CHUNK=4e6;    /* v8.5 顯示晶片每次最多算幾次取樣（散景層分條畫，見 _lensBokeh） */
+const LENS_GPU_CHUNK=4e6;
+const LENS_BOKEH_KEEP=12;    /* v8.6 每張照片記住幾組算好的散景（一組約 3～5MB）：每格光圈的拖曳版＋目前跟左右兩格的完整版 */    /* v8.5 顯示晶片每次最多算幾次取樣（散景層分條畫，見 _lensBokeh） */
 /* 散景層放大回 w×h：只用「模糊程度跟這點差不多」的格子內插 → 清楚的東西（人、外套）的顏色不會滲到旁邊糊掉的背景，變成一圈暈 */
 function _lensUpJ(c,lw,lh,lc,sc,coc,w,h){
   const d=c.getContext('2d').getImageData(0,0,lw,lh).data, out=new Uint8ClampedArray(w*h*4), kx=lw/w, ky=lh/h;
@@ -775,15 +853,20 @@ function _lensSep(lb,Q){
   let bg=0; if(v.length>n/300){ const a=Float32Array.from(v).sort(); bg=1-a[a.length>>1]; }
   return {fg:cnt>n*0.002?fg:null, bg};
 }
-function _lensBokeh(photo,fast){
-  const L=photo.settings.lens, lb=_lensBase(photo);
+/* fN：預先算別格光圈用（不改目前畫面用的 lb.bokeh） */
+function _lensBokeh(photo,fast,fN){
+  const L=photo.settings.lens, lb=_lensBase(photo), F0=fN||L.f;
+  if(!lb) return null;   /* 景深還在背景整理，先照原樣顯示 */
   const nf=Math.max(0.02,lensFocusDisp(photo));
   const beta=(photo.lensCal&&photo.lensCal.beta)||0;
   const pf=_lensPersonFocus(photo,lb);
   const FL=lensFl(L);
-  const key=[L.f,FL,L.dist,nf,fast?1:0,beta,pf?1:0].join(',');
+  const key=[F0,FL,L.dist,nf,fast?1:0,beta,pf?1:0].join(',');
   if(lb.bokeh && lb.bokeh.key===key) return lb.bokeh;
-  const {w,h,disp}=lb, N=L.f, s=(L.dist||lensAutoDist(photo,nf))*1000, T=lensTraits(N);
+  /* v8.6 算過的光圈記住幾個（拖光圈來回、拖其他轉盤時「拖曳中的快速版」跟「放手的完整版」不再互相蓋掉一直重算） */
+  const BC=lb.bc||(lb.bc=new Map()), hit=BC.get(key);
+  if(hit){ BC.delete(key); BC.set(key,hit); if(!fN) lb.bokeh=hit; return hit; }
+  const {w,h,disp}=lb, N=F0, s=(L.dist||lensAutoDist(photo,nf))*1000, T=lensTraits(N);
   const K=FL*FL/(N*Math.max(1,s-FL));            /* 無限遠的模糊圈（mm） */
   const pxPerMm=Math.hypot(w,h)/LENS_DIAG;
   /* 對焦處附近的前後差先縮小（d − t·tanh(d/t)）：AI 會把近拍的人「起伏」放大 3～4 倍（臉的眼睛到鼻尖約 2～3cm，AI 給到 8～10cm）
@@ -809,17 +892,10 @@ function _lensBokeh(photo,fast){
      人＝整個保持清楚，最後照輪廓疊回去（頭髮細毛半透明） */
   let LIN=lb.lin, known=null;
   if(pf){
-    const M=lb.M, n=w*h, hole=new Float32Array(n);
-    /* 人的範圍（再外擴 1px）挖掉、用旁邊的背景補：v8.3 前外擴畫面 0.5%（MODNet 輪廓不準才要擴那麼多），會把手臂跟身體中間的窄縫整條挖掉、補成遠處的亮色 */
-    for(let i=0;i<n;i++) hole[i]=M[i]>0.03?1:0;
-    const hb=_boxMean(hole,w,h,Math.max(1,Math.round(Math.max(w,h)/800))); known=new Float32Array(n);
-    for(let i=0;i<n;i++) known[i]=hb[i]>0.001?0:1;
+    /* 人的範圍、補好洞的背景顏色跟光圈無關 → 每張照片（每個輪廓）只算一次（v8.6） */
+    if(!lb.ppC) lb.ppC=_lensPPCore(lb.lin,lb.M,w,h);
+    known=lb.ppC.known; LIN=lb.ppC.LIN;
     coc=_pushPull(coc,1,known,w,h);
-    /* 補洞要在「還沒做亮處還原」的亮度上做，補完再還原：逆光的髮絲邊很亮，還原後是十幾倍 → 直接拿來補，補出來的背景會整片發亮 */
-    const Lc=new Float32Array(n*3);
-    for(let i=0;i<n;i++){ const r=lb.lin[i*3], g=lb.lin[i*3+1], b=lb.lin[i*3+2], k=1/(1+0.94*Math.max(r,g,b)); Lc[i*3]=r*k; Lc[i*3+1]=g*k; Lc[i*3+2]=b*k; }
-    const Lf=_pushPull(Lc,3,known,w,h); LIN=Float32Array.from(lb.lin);
-    for(let i=0;i<n;i++) if(!known[i]){ const r=Lf[i*3], g=Lf[i*3+1], b=Lf[i*3+2], k=_lensExpandK(Math.max(r,g,b)); LIN[i*3]=r*k; LIN[i*3+1]=g*k; LIN[i*3+2]=b*k; }
   }
   for(let i=0;i<w*h;i++){ const a=Math.abs(coc[i]); if(a>amax) amax=a; }
   /* 模糊越大，散景層解析度越低（模糊本來就沒有細節）→ 每點取樣數固定在合理範圍，速度穩定 */
@@ -914,15 +990,19 @@ function _lensBokeh(photo,fast){
   /* 全開柔光用的模糊層（亮處往外微微發光） */
   let glow=null;
   if(T.glow>0 || T.halo>0){
-    const gc=document.createElement('canvas'); gc.width=w; gc.height=h;
-    gc.getContext('2d').drawImage(makeBlurred(lb.src,Math.max(2,Math.hypot(w,h)/220)),0,0,w,h);
-    glow=gc.getContext('2d').getImageData(0,0,w,h).data;
+    if(!lb.glowC){   /* 只跟照片有關（v8.6 算一次） */
+      const gc=document.createElement('canvas'); gc.width=w; gc.height=h;
+      const bm=makeBlurred(lb.src,Math.max(2,Math.hypot(w,h)/220));
+      gc.getContext('2d').drawImage(bm,0,0,w,h); bm.width=0;
+      lb.glowC=gc.getContext('2d').getImageData(0,0,w,h).data; gc.width=0;
+    }
+    glow=lb.glowC;
   }
   /* 單人照：輪廓半透明的地方（頭髮邊緣）＝一部分是人、一部分是背景
      → 「人」那部分照附近人身上的模糊程度（pc），不會整片跟著背景糊；對焦在背景時人本來就糊，不受影響 */
   let M=null, pc=null;
   let edge=null;
-  if(pf){ M=lb.M; edge=_lensEdgePrep(lb.rgb,M,w,h); }
+  if(pf){ M=lb.M; if(lb.edgeC===undefined) lb.edgeC=_lensEdgePrep(lb.rgb,M,w,h); edge=lb.edgeC; }   /* 邊只跟照片＋輪廓有關（v8.6 算一次，原本每撥一格光圈重算 0.25 秒） */
   else if(lb.M){
     M=lb.M; const r=Math.max(3,Math.round(Math.max(w,h)/130)), a=new Float32Array(w*h), b=new Float32Array(w*h);
     for(let i=0;i<w*h;i++) if(M[i]>0.5){ a[i]=Math.abs(coc[i]); b[i]=1; }
@@ -930,8 +1010,10 @@ function _lensBokeh(photo,fast){
     for(let i=0;i<w*h;i++) pc[i]=B[i]>0.01?A[i]/B[i]:99;
   }
   const bleed=(fast||!(LENS_FG_BLUR||fgL))?null:_lensBleed(px,coc,pf?lb.M:null,w,h);   /* 手指還在拖光圈時先不算（放開後的正式畫面才有） */
-  lb.bokeh={key,px,coc,glow,T,w,h,M,pc,pf,edge,bleed};
-  return lb.bokeh;
+  const bk={key,px,coc,glow,T,w,h,M,pc,pf,edge,bleed};
+  if(!fN) lb.bokeh=bk;
+  BC.set(key,bk); while(BC.size>LENS_BOKEH_KEEP) BC.delete(BC.keys().next().value);
+  return bk;
 }
 
 /* ═══ 5. 合成到目標尺寸 ═══ */
@@ -1024,14 +1106,37 @@ function lensApplySource(photo,settings,src,noCache,fast){
     return null;
   }
   const bk=_lensBokeh(photo,!!fast);
+  if(!bk) return null;
+  if(!fast && photo._pfBk!==bk){ photo._pfBk=bk; _lensPrefetchSoon(photo); }
   if(noCache) return _lensComposite(bk,src);
-  const c=photo._lensOut;
-  if(c && c.src===src && c.bk===bk) return c.out;
+  /* v8.6 記住兩張（拖曳中的低解析＋放手的完整畫質），來回切換不用重新合成 */
+  const C=Array.isArray(photo._lensOut)?photo._lensOut:(photo._lensOut=[]);
+  for(const c of C) if(c.src===src && c.bk===bk) return c.out;
   const out=_lensComposite(bk,src);
-  photo._lensOut={src,bk,out};
+  C.unshift({src,bk,out}); if(C.length>2) C.pop();
   return out;
+}
+/* v8.6 預先算光圈：完整畫質算好、手也沒在動時，把這顆鏡頭每一格光圈的「拖曳快速版」先算起來（從目前這格往兩邊），
+   再算左右兩格的完整版 → 撥光圈每一格都直接顯示、放手不用等。手一碰螢幕就先停（每格約 0.1～0.2 秒，不會卡住手指） */
+const LENS_PF={gen:0,t:0,last:0};
+['pointerdown','touchstart','input','keydown','wheel'].forEach(ev=>document.addEventListener(ev,()=>{ LENS_PF.last=performance.now(); },{capture:true,passive:true}));
+function _lensPrefetchSoon(photo){
+  const gen=++LENS_PF.gen, L=photo.settings.lens;
+  const stops=lensStops(L).filter(v=>v>0), ci=stops.indexOf(L.f);
+  if(ci<0) return;
+  const jobs=stops.map((v,i)=>[v,i]).sort((a,b)=>Math.abs(a[1]-ci)-Math.abs(b[1]-ci)).map(([v])=>[v,true]);
+  for(const d of [1,-1]) if(stops[ci+d]) jobs.push([stops[ci+d],false]);
+  const step=()=>{
+    if(gen!==LENS_PF.gen || !jobs.length || !photo.depth || !lensActive(photo.settings)) return;
+    if(photo._matteRefine && !photo._mrDone) return;   /* 輪廓精修好會重畫、整個重來（現在算的會白算） */
+    if(performance.now()-LENS_PF.last<400 || (typeof document!=='undefined' && document.hidden)){ LENS_PF.t=setTimeout(step,250); return; }
+    const [f,fast]=jobs.shift();
+    try{ if(!_lensBokeh(photo,fast,f)) return; }catch(err){ return; }
+    LENS_PF.t=setTimeout(step,20);
+  };
+  clearTimeout(LENS_PF.t); LENS_PF.t=setTimeout(step,300);
 }
 /* 下載前：確保要用鏡頭的照片都算好景深 */
 function lensPrepare(list){
-  return Promise.all(list.filter(p=>lensActive(p.settings)).map(p=>ensureDepth(p).then(()=>p._matteRefine)));
+  return Promise.all(list.filter(p=>lensActive(p.settings)).map(p=>ensureDepth(p).then(()=>p._matteRefine).then(()=>_lensBaseBuild(p).catch(()=>_lensBaseBuild(p)))));
 }
