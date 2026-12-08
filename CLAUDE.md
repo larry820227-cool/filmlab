@@ -33,6 +33,13 @@ https://larry820227-cool.github.io/filmlab/
 4. 只動介面的修改，只改那一版的 index.html；兩版邏輯本來就不同，不要硬抽共用介面
 
 ## 版本
+- v8.7（2026-12-08）：**手機版每顆按鈕都按得到、不被擋**（只改手機版 index.html、sw.js；新測試 tests/mobile_tap_test.js）
+  - 檢查法：iPhone SE／14／15 Pro Max／17 Pro（主要機型，402×812＋Home 條 34）× 每個分頁、子頁、彈出視窗，每顆按鈕取 5×5 點 `elementFromPoint` 看會不會被蓋住，量大小、跟隔壁距離、有沒有壓到 Home 條
+  - **濾鏡的相機分類排（通用 F-Log2C／GFX100／X-H2S…）在手機上被擠成 0 寬、整排看不到**：原本塞在橫向捲動的濾鏡列裡。改放到「Film Simulation」標題那一行（`h2.has-cats` 時標題字隱藏），可左右滑，選中的自動捲進畫面
+  - 總覽牆「關閉」改成固定在視窗下面（sticky、44px 高、在 Home 條上方），不用滑到最底
+  - 調色／局部／存預設最下面那排按鈕原本貼著分頁列：面板下面留 12px、小按鈕至少 34px 高
+  - 小按鈕加大手指範圍、外觀不變（`::after{inset:-Npx}`）：「?」「總覽牆」；縮圖勾選框包一層 `label.ck-hit`（16→26px）；「反轉範圍／顯示紅色範圍／日期戳章」勾選行 17→33px 高
+  - 沒動：「電腦版」「→ Fujifilm 官方」文字連結偏小（很少用）；日期文字框 29px 高；曲線「快速」那排在小螢幕要把面板往上滑才看得到（捲動，不是被擋）；只查直拿
 - v8.6（2026-12-07）：**整體更順＋連續存大圖第二張整張黑**（engine.js?v=71、lens.js?v=13、兩版 index.html、兩版 sw.js、tests/mobile_lens_test.js）
   - 起因：朗軒「使用起來各方面都還是有更順暢的空間」，他同意的卡點：有光暈的濾鏡拖轉盤、第一次開鏡頭、拖光圈、存照片。量法（scratchpad `smooth/bench.js`、`lensbench.js`）：無頭 Edge d3d11、富士 2600 萬畫素照片、手機版
   - **存檔整張黑**：2600 萬畫素連存兩次，第二張全黑（顯示晶片被重置，`CONTEXT_LOST_WEBGL`）。`renderFullCanvas` 的 work 畫布改 `willReadFrequently`（放一般記憶體、不放顯示晶片）、用完的大畫布寬設 0 馬上釋放、少複製一份 104MB 的像素；算完檢查整張黑/透明（`_canvasLost`）→ `renderFullSafe` 等 0.6 秒重算一次、還是不行就報錯（不存黑圖）。介面一律用 `fullBlob(p)`（存完釋放畫布）。GPU 預覽被重置後會自己重建（`webglcontextrestored`，以前會一直停在很慢的 CPU 預覽）。存沖繩夏日 6.7 秒 → 3～4 秒；新舊輸出平均差 0.2～0.66（最大 9，CPU/GPU 畫柔焦的差別），跟預覽的差跟以前一樣

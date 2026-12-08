@@ -569,13 +569,35 @@
   /* v8.1「細節載入中」另外一顆貼在右邊：按鈕本身寬度不變（原本字變短的瞬間手指會點空） */
   #zoomTag.busy::after{content:'細節載入中…';position:absolute;left:100%;top:0;margin-left:6px;padding:5px 10px;border-radius:13px;
     background:rgba(40,30,20,.5);pointer-events:none}
+  /* ══ v8.7 按鍵好按：小按鈕加大手指範圍（外觀不變）、最下面一排跟分頁列隔開、總覽牆「關閉」一直看得到 ══ */
+  .panel h2.has-cats .h2-title{display:none}
+  .panel h2 .lut-cat-bar{display:flex;gap:6px;overflow-x:auto;flex:1 1 auto;min-width:0;padding:2px 0;
+    -webkit-overflow-scrolling:touch;scrollbar-width:none;text-transform:none;letter-spacing:0;font-weight:500;
+    font-family:"LXGW WenKai TC","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+    -webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
+  .panel h2 .lut-cat-bar::-webkit-scrollbar{display:none}
+  .panel h2 .lut-cat-btn{min-height:30px}
+  .panel h2 .help,.panel h2 .mini-act{position:relative;flex:0 0 auto}
+  .panel h2 .help{margin-left:6px}
+  .panel h2 .help::after{content:'';position:absolute;inset:-10px -8px}
+  .panel h2 .mini-act::after{content:'';position:absolute;inset:-8px -4px}
+  .thumb .ck-hit{position:absolute;top:0;left:0;width:26px;height:26px;z-index:2;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .thumb .ck-hit .ck{top:2px;left:2px}
+  .mk-checks label{display:inline-flex;align-items:center;gap:6px;padding:8px 0;cursor:pointer}
+  .switch-row{min-height:34px;margin-bottom:4px}
+  .switch-row label{padding:9px 0;cursor:pointer}
+  .panel{padding-bottom:12px}
+  .mk-foot .btn-mini,.btn-row.m-compact .btn-mini{min-height:34px}
+  #galleryModal .modal{padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
+  #galleryClose{position:sticky;bottom:0;z-index:2;min-height:44px;background:var(--panel-2);
+    box-shadow:0 -10px 14px var(--panel),0 30px 0 12px var(--panel)}
 </style>
 </head>
 <body>
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v8.6</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v8.7</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY</div>
 </header>
 
@@ -614,7 +636,7 @@
     <div class="tab-panel active" data-tab="film">
     <div>
       <h2>
-        Film Simulation
+        <span class="h2-title">Film Simulation</span>
         <button class="help" id="lutHelp" title="怎麼取得富士官方 LUT？">?</button>
         <button class="mini-act" id="galleryBtn2">總覽牆</button>
       </h2>
@@ -868,7 +890,7 @@
 
 <script>
 /* ════════════════════════════════════════
-   FILM LAB v8.6 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
+   FILM LAB v8.7 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
    新增：日期戳章(7段顯示) / 漏光(種子隨機) /
    底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
 ════════════════════════════════════════ */
@@ -1118,11 +1140,14 @@ function renderFilms(){
     : LUTS;
   const list = [ORIGINAL_FILM, ...PRESETS, ...visibleLuts];
 
-  /* 分類選擇器 */
+  /* 分類選擇器
+     v8.7 放在標題那一行（原本塞在橫向捲動的濾鏡列裡，被擠成 0 寬：整排看不到、換不了相機分類） */
+  const h2=box.parentElement.querySelector('h2'), oldBar=h2.querySelector('.lut-cat-bar');
+  if(oldBar) oldBar.remove();
+  h2.classList.toggle('has-cats',LUT_CATEGORIES.length>0);
   if(LUT_CATEGORIES.length){
     const catBar=document.createElement('div');
     catBar.className='lut-cat-bar';
-    catBar.style.cssText='grid-column:span 2;display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;-webkit-overflow-scrolling:touch;scrollbar-width:none';
     LUT_CATEGORIES.forEach(cat=>{
       const b=document.createElement('button');
       b.className='lut-cat-btn'+(cat.name===currentLutCategory?' active':'');
@@ -1136,7 +1161,8 @@ function renderFilms(){
       b.onclick=()=>{ currentLutCategory=cat.name; renderFilms(); };
       catBar.appendChild(b);
     });
-    box.appendChild(catBar);
+    h2.insertBefore(catBar,$('lutHelp'));
+    requestAnimationFrame(()=>{ const a=catBar.querySelector('.active'); if(a) catBar.scrollLeft=Math.max(0,a.offsetLeft-catBar.offsetLeft-8); });
   }
 
   list.forEach(f=>{
@@ -1281,7 +1307,7 @@ function rebuildStrip(){
     const t=document.createElement('div');
     t.className='thumb'+(i===currentIdx?' active':'');
     t.innerHTML=`<img src="${p.url}">
-      <input type="checkbox" class="ck" ${p.checked?'checked':''} title="勾選以批次套用">
+      <label class="ck-hit"><input type="checkbox" class="ck" ${p.checked?'checked':''} title="勾選以批次套用"></label>
       <button class="rm" title="移除">✕</button>
       <div class="tag" style="border-bottom:3px solid ${stColor(p.settings)}">${stLabel(p.settings)}</div>`;
     t.querySelector('img').onclick=()=>selectPhoto(i);
