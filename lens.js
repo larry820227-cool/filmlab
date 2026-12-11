@@ -179,7 +179,14 @@ async function _lensMatte(img,cr){
    → 找出主體範圍（外擴 10%），裁出來再跑一次，貼回去。先用第一段的結果顯示，精修好再自動重畫（不用多等）
    主體已經佔畫面 70% 以上就不用（裁了也差不多） 實測：跑道/球場全身照邊緣誤差 2.8 → 1.5～1.8 */
 async function _lensMatteRefine(photo,img){
-  const m0=photo.matte, W=img.naturalWidth||img.width, H=img.naturalHeight||img.height;
+  const m0=photo.matte, out=await _lensMatteRefined(m0,img);
+  if(!out || photo.matte!==m0) return;
+  photo.matte=out;
+  if(FL_HOOKS.lensReady) FL_HOOKS.lensReady(photo);
+}
+/* 精修本身（v8.8 抽出來，局部的「人物」也用）：回傳新的輪廓 canvas；不需要精修回傳 null */
+async function _lensMatteRefined(m0,img){
+  const W=img.naturalWidth||img.width, H=img.naturalHeight||img.height;
   const R=m0.width, md=m0.getContext('2d').getImageData(0,0,R,m0.height).data, RH=m0.height;
   let x0=R, x1=-1, y0=RH, y1=-1;
   for(let y=0;y<RH;y++) for(let x=0;x<R;x++) if(md[(y*R+x)*4]>127){ if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
@@ -190,16 +197,39 @@ async function _lensMatteRefine(photo,img){
   if((cx1-cx0)*(cy1-cy0)>=0.7*W*H) return;
   const cr={x:cx0,y:cy0,w:cx1-cx0,h:cy1-cy0};
   const c2=await _lensMatte(img,cr);
-  if(photo.matte!==m0) return;
   /* 合成：原圖比例、長邊 2048 */
   const s=Math.min(1,2048/Math.max(W,H)), MW=Math.max(2,Math.round(W*s)), MH=Math.max(2,Math.round(H*s));
   const out=document.createElement('canvas'); out.width=MW; out.height=MH;
   const ox=out.getContext('2d'); ox.imageSmoothingQuality='high';
   ox.drawImage(m0,0,0,MW,MH);
   ox.drawImage(c2,cr.x*s,cr.y*s,cr.w*s,cr.h*s);
-  photo.matte=out;
-  if(FL_HOOKS.lensReady) FL_HOOKS.lensReady(photo);
+  return out;
 }
+/* v8.8 局部「人物」：AI 框出照片裡的人（沒有人就框主角）。跟鏡頭用同一個 BiRefNet-lite
+   photo.subjMatte＝灰階 canvas（白＝人物，原圖方向）；photo._smGen 每次更新加一（遮罩快取、放大快取用）
+   鏡頭已經算好（單人照）就直接拿來用，不重跑 */
+let _smGen=0;
+function ensureSubjectMatte(photo){
+  if(photo.subjMatte) return Promise.resolve(photo.subjMatte);
+  if(photo._smP) return photo._smP;
+  photo._smErr=null;
+  photo._smP=(async()=>{
+    let m=null;
+    if(photo.matte){ if(photo._matteRefine) await photo._matteRefine; m=photo.matte; }
+    else{
+      const img=photo.img;
+      m=await _lensMatte(img);
+      try{ m=(await _lensMatteRefined(m,img))||m; }catch(err){ console.warn('人物輪廓精修失敗（用第一段的）',err); }
+    }
+    photo.subjMatte=m; photo._smGen=++_smGen;
+    if(FL_HOOKS.subjectReady) FL_HOOKS.subjectReady(photo);
+    return m;
+  })();
+  photo._smP.catch(err=>{ photo._smP=null; photo._smErr=err; console.warn('找人物失敗',err); if(FL_HOOKS.subjectReady) FL_HOOKS.subjectReady(photo); });
+  return photo._smP;
+}
+/* 試過用導向濾波（亮度當導引）把人物邊緣貼齊照片：人跟背景亮度接近時（米色毛帽 vs 灰牆）反而多出一圈白光 → 不用，AI 原本的邊緣最乾淨 */
+function photoHasSubjectMask(p){ return !!(p && p.settings.masks && p.settings.masks.some(m=>m.type==='subject' && maskHasEffect(m))); }
 /* 用人臉校正距離：臉的實際高度差不多（約 22cm），臉框越小＝越遠。
    AI 的視差只知道「相對遠近」（差一個比例和一個位移），用臉框高度 h（佔對角線比例）回推：
      h ≈ c·(n+β)  → 任何一點的距離 s = LENS_FACE_F/(c·(n+β))
@@ -1138,5 +1168,8 @@ function _lensPrefetchSoon(photo){
 }
 /* 下載前：確保要用鏡頭的照片都算好景深 */
 function lensPrepare(list){
-  return Promise.all(list.filter(p=>lensActive(p.settings)).map(p=>ensureDepth(p).then(()=>p._matteRefine).then(()=>_lensBaseBuild(p).catch(()=>_lensBaseBuild(p)))));
+  return Promise.all([
+    ...list.filter(p=>lensActive(p.settings)).map(p=>ensureDepth(p).then(()=>p._matteRefine).then(()=>_lensBaseBuild(p).catch(()=>_lensBaseBuild(p)))),
+    ...list.filter(photoHasSubjectMask).map(p=>ensureSubjectMatte(p).catch(()=>null))   /* v8.8 局部「人物」 */
+  ]);
 }

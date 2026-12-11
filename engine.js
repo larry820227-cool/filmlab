@@ -108,7 +108,7 @@ const HSL_BANDS=[
 function defaultGrade(){
   const hsl={}; HSL_BANDS.forEach(b=>hsl[b.id]=[0,0,0]);
   const id=()=>[[0,0],[255,255]];
-  return { hi:0, sh:0, wh:0, bl:0, vib:0, clar:0, tex:0, dehaze:0,
+  return { hi:0, sh:0, wh:0, bl:0, vib:0, clar:0, tex:0, dehaze:0, cce:0, fxb:0,
     curve:{rgb:id(), r:id(), g:id(), b:id()},
     hsl, cg:{ sh:[220,0,0], mid:[40,0,0], hi:[45,0,0], blend:50, bal:0 } };
 }
@@ -116,7 +116,7 @@ function defaultGrade(){
 function normGrade(g){
   const d=defaultGrade();
   if(!g||typeof g!=='object') return d;
-  ['hi','sh','wh','bl','vib','clar','tex','dehaze'].forEach(k=>{ if(typeof g[k]==='number') d[k]=g[k]; });
+  ['hi','sh','wh','bl','vib','clar','tex','dehaze','cce','fxb'].forEach(k=>{ if(typeof g[k]==='number') d[k]=g[k]; });
   if(g.curve) ['rgb','r','g','b'].forEach(k=>{
     const c=g.curve[k];
     if(Array.isArray(c)&&c.length>=2) d.curve[k]=c.map(p=>[+p[0],+p[1]]).sort((a,b)=>a[0]-b[0]);
@@ -133,7 +133,7 @@ function G(st){ if(!st.grade||!st.grade.curve) st.grade=normGrade(st.grade); ret
 function curveIsIdentity(c){ return c.length===2 && c[0][0]===0&&c[0][1]===0&&c[1][0]===255&&c[1][1]===255; }
 function gradeGlobalNeutral(g){
   if(!g) return true;
-  if(g.wh||g.bl||g.vib) return false;
+  if(g.wh||g.bl||g.vib||g.cce||g.fxb) return false;
   for(const k of ['rgb','r','g','b']) if(!curveIsIdentity(g.curve[k])) return false;
   for(const b of HSL_BANDS){ const v=g.hsl[b.id]; if(v[0]||v[1]||v[2]) return false; }
   for(const z of ['sh','mid','hi']){ const v=g.cg[z]; if(v[1]||v[2]) return false; }
@@ -262,13 +262,13 @@ const GRADE_LUT_N=33, GRADE_LUT_FAST_N=17;
 let GRADE_FAST=false;            /* 拖曳中：用較粗的 LUT 換速度，放開後自動補回 */
 let _gradeLutKey='', _gradeLut=null;
 function gradeKey(g){
-  return JSON.stringify([g.wh,g.bl,g.vib,g.curve,g.hsl,g.cg]);
+  return JSON.stringify([g.wh,g.bl,g.vib,g.curve,g.hsl,g.cg,g.cce||0,g.fxb||0]);
 }
 /* 濾鏡輸出的亮度範圍（黑→白各跑一次濾鏡），給白色/黑色/分級當基準 */
 const _frCache=new Map();
 function filmRange(settings){
   if(!settings||!settings.opts) return null;
-  const o=settings.opts, key=JSON.stringify([settings.filmId,o.strength,o.exp,o.contrast,o.sat,o.temp,o.tint,o.fade]);
+  const o=settings.opts, key=JSON.stringify([settings.filmId,o.strength,o.exp,o.contrast,o.sat,o.temp,o.tint,o.fade,o.rr?'rr'+LUTS.length:0]);
   const hit=_frCache.get(key); if(hit) return hit;
   const n=17, img=new ImageData(n,1), d=img.data;
   for(let i=0;i<n;i++){ const v=Math.round(i/(n-1)*255); d[i*4]=d[i*4+1]=d[i*4+2]=v; d[i*4+3]=255; }
@@ -304,6 +304,7 @@ function bakeGradeLUT(g,N,rg){
   };
   const zs=zoneVec('sh'), zm=zoneVec('mid'), zh=zoneVec('hi');
   const cgOn=['sh','mid','hi'].some(z=>g.cg[z][1]||g.cg[z][2]);
+  const kC=(g.cce||0)/100, kB=(g.fxb||0)/100;
   const pivot=0.5-g.cg.bal/100*0.22;
   const width=0.12+g.cg.blend/100*0.36;
   const out=[0,0,0];
@@ -311,6 +312,16 @@ function bakeGradeLUT(g,N,rg){
   for(let zi=0;zi<N;zi++)for(let yi=0;yi<N;yi++)for(let xi=0;xi<N;xi++){
     let r=xi/N1, gg=yi/N1, b=zi/N1;
     let lab;
+    /* 0. v8.8 色彩效果／藍色色彩效果（富士相機的 Color Chrome Effect／FX Blue）：
+       很飽和的顏色（紅黃綠、藍天）壓深一點、保住層次；膚色、灰色這種低彩度的不動 */
+    if(kC||kB){
+      lab=rgb2oklab(r,gg,b);
+      const A=lab[1], B=lab[2], C=Math.hypot(A,B);
+      let dl=0;
+      if(kC) dl+=kC*0.075*_smooth(0.07,0.20,C)*_smooth(0.25,0.6,lab[0]);
+      if(kB){ const u=(Math.atan2(B,A)+2.0)/0.55; dl+=kB*0.08*Math.exp(-u*u)*_smooth(0.025,0.10,C)*_smooth(0.3,0.7,lab[0]); }
+      if(dl>0){ const cs=1+dl*0.9; oklab2rgbMapped(Math.max(0,lab[0]-dl),A*cs,B*cs,out); r=out[0]; gg=out[1]; b=out[2]; }
+    }
     /* 1. 光線 */
     if(toneOn){
       lab=rgb2oklab(r,gg,b);
@@ -483,7 +494,7 @@ const CLUT_N=52;
 let _clutKey='', _clut=null;
 function combinedLutKey(settings){
   const o=settings.opts, g=settings.grade;
-  return JSON.stringify([GRADE_FAST?1:0,settings.filmId,o.strength,o.exp,o.contrast,o.sat,o.temp,o.tint,o.fade,
+  return JSON.stringify([GRADE_FAST?1:0,settings.filmId,o.strength,o.exp,o.contrast,o.sat,o.temp,o.tint,o.fade,o.rr?'rr'+LUTS.length:0,
     g&&!gradeGlobalNeutral(g)?gradeKey(g):0]);
 }
 function getCombinedLUT(settings){
@@ -728,12 +739,64 @@ function lin2flog2(x){
   return x>=cut ? c*Math.log10(a*x+b)+d : e*x+f;
 }
 
+/* ═══ v8.8「富士直出」重算（opts.rr）═══
+   官方 F-Log2 LUT 是給「相機錄的 F-Log2」用的。一般照片（手機、相機 JPEG）已經套過一次亮暗曲線、而且是 sRGB 色域，
+   直接當線性光送進去 → 曲線疊兩次（亮處發白、整張平）＋色域沒換（顏色過飽和）。rr 模式改成：
+   ① 把照片當成 PROVIA 直出，用同一組 PROVIA LUT 的中性軸反推「PROVIA 之前」的線性光（每個通道各一條）
+   ② sRGB → 富士色域（FLog2C_ 那組＝F-Gamut C；FLog2_ 那組＝BT.2020）
+   ③ 轉 F-Log2 → 目標底片 LUT。所以選 PROVIA 時灰階不變，換 CLASSIC CHROME 就是「同一個場景改用 CLASSIC CHROME 拍」
+   只認官方通用那兩組（lut_FLog2C_to_／lut_FLog2_to_），找不到同組的 PROVIA 就照舊算 */
+const _RR={};
+function _rgb2xyzM(P){
+  const W=[0.3127/0.3290,1,(1-0.3127-0.3290)/0.3290];
+  const M=[0,1,2].map(r=>P.map(([x,y])=>[x/y,1,(1-x-y)/y][r]));
+  const I=_inv3(M), S=I.map(row=>row[0]*W[0]+row[1]*W[1]+row[2]*W[2]);
+  return M.map(row=>row.map((v,j)=>v*S[j]));
+}
+function _inv3(m){
+  const [a,b,c]=m[0],[d,e,f]=m[1],[g,h,i]=m[2], A=e*i-f*h, B=-(d*i-f*g), C=d*h-e*g, det=a*A+b*B+c*C;
+  return [[A/det,-(b*i-c*h)/det,(b*f-c*e)/det],[B/det,(a*i-c*g)/det,-(a*f-c*d)/det],[C/det,-(a*h-b*g)/det,(a*e-b*d)/det]];
+}
+function _mul3(A,B){ return A.map(r=>B[0].map((_,j)=>r[0]*B[0][j]+r[1]*B[1][j]+r[2]*B[2][j])); }
+function _flog2lin(y){ return y>=0.100686685 ? (Math.pow(10,(y-0.384316)/0.245281)-0.064829)/5.555556 : (y-0.092864)/8.799461; }
+function fujiRR(lutObj){
+  const m=/^lut_(FLog2C?)_to_/.exec(lutObj.id||''); if(!m) return null;
+  if(_RR[m[1]]!==undefined) return _RR[m[1]];
+  const pv=LUTS.find(l=>l.id.startsWith('lut_'+m[1]+'_to_PROVIA_'));
+  if(!pv) return null;                                         /* LUT 包還沒載入完：這次照舊算、下次再找 */
+  const N=pv.size, D=pv.data, N1=N-1, K=2048;
+  const inv=[0,1,2].map(ch=>{
+    const ys=new Float32Array(K+1);
+    for(let k=0;k<=K;k++){ const t=k/K*N1, i=Math.min(N1-1,t|0), f=t-i, at=j=>D[(j*N*N+j*N+j)*3+ch]; ys[k]=at(i)*(1-f)+at(i+1)*f; if(k&&ys[k]<ys[k-1]) ys[k]=ys[k-1]; }
+    const T=new Float32Array(256); let k=0;
+    for(let v=0;v<256;v++){
+      const t=v/255; while(k<K && ys[k+1]<t) k++;
+      const y0=ys[k], y1=ys[Math.min(K,k+1)], f=y1>y0?Math.min(1,Math.max(0,(t-y0)/(y1-y0))):0;
+      T[v]=_flog2lin((k+f)/K);
+    }
+    return T;
+  });
+  const SRGB=[[0.64,0.33],[0.30,0.60],[0.15,0.06]];
+  const DST=m[1]==='FLog2C' ? [[0.7347,0.2653],[0.0263,0.9737],[0.1173,-0.0224]]   /* F-Gamut C */
+                            : [[0.708,0.292],[0.170,0.797],[0.131,0.046]];          /* BT.2020＝F-Gamut */
+  return _RR[m[1]]={inv, M:_mul3(_inv3(_rgb2xyzM(DST)),_rgb2xyzM(SRGB))};
+}
+/* 線性光 → F-Log2（0～1）。對數段查表（√ 刻度，4096 格，線性內插）；暗部是直線，直接算 */
+const _FL2_T=(()=>{ const T=new Float32Array(4098); for(let i=0;i<=4097;i++){ const s=i/4096*8; T[i]=Math.min(1,lin2flog2(s*s)); } return T; })();
+function _flog2Fast(x){
+  if(x<0.000889) return Math.max(0,8.799461*x+0.092864);
+  const u=Math.sqrt(x)*512; if(u>=4096) return 1;
+  const i=u|0; return _FL2_T[i]+(_FL2_T[i+1]-_FL2_T[i])*(u-i);
+}
+
 function lutPixelPass(imgData,o,lutObj){
   const d=imgData.data;
   const gain=Math.pow(2,o.exp/100);
   const tempR=1+o.temp/280, tempB=1-o.temp/280;
   const tintG=1-o.tint/400, tintRB=1+o.tint/800;
   const gains=[gain*tempR*tintRB, gain*tintG, gain*tempB*tintRB];
+  const rr=o.rr && lutObj.mode==='flog2' ? fujiRR(lutObj) : null;
+  const I0=rr&&rr.inv[0], I1=rr&&rr.inv[1], I2=rr&&rr.inv[2], RM=rr&&rr.M;
   const inTab=[new Float32Array(256),new Float32Array(256),new Float32Array(256)];
   for(let ch=0;ch<3;ch++)for(let i=0;i<256;i++){
     if(lutObj.mode==='flog2'){
@@ -750,7 +813,13 @@ function lutPixelPass(imgData,o,lutObj){
   const strength=o.strength/100;
   for(let i=0;i<d.length;i+=4){
     const or_=d[i],og=d[i+1],ob=d[i+2];
-    const x=inTab[0][or_]*N1, y=inTab[1][og]*N1, z=inTab[2][ob]*N1;
+    let x,y,z;
+    if(rr){
+      const lr=I0[or_]*gains[0], lg=I1[og]*gains[1], lb=I2[ob]*gains[2];
+      x=_flog2Fast(RM[0][0]*lr+RM[0][1]*lg+RM[0][2]*lb)*N1;
+      y=_flog2Fast(RM[1][0]*lr+RM[1][1]*lg+RM[1][2]*lb)*N1;
+      z=_flog2Fast(RM[2][0]*lr+RM[2][1]*lg+RM[2][2]*lb)*N1;
+    }else{ x=inTab[0][or_]*N1; y=inTab[1][og]*N1; z=inTab[2][ob]*N1; }
     const x0=x|0,y0=y|0,z0=z|0;
     const x1=Math.min(N1,x0+1),y1=Math.min(N1,y0+1),z1=Math.min(N1,z0+1);
     const fx=x-x0,fy=y-y0,fz=z-z0;
@@ -1093,6 +1162,230 @@ function applyVignette(canvas,amt){
   c.save();c.fillStyle=g;c.fillRect(0,0,w,h);c.restore();
 }
 
+/* ═══════════════════════════════════════
+   v8.8 預覽整段在顯示晶片算（手機版拖轉盤更順）
+   原本：顯示晶片算顏色 → 交回一般畫布做柔焦／光暈／漏光／顆粒／灰塵／暗角，每一步都要等顯示晶片（沖繩夏日每格 40～55ms）
+   現在：顏色→柔焦→光暈→漏光→顆粒→灰塵→暗角都在同一個 WebGL 裡一路算完，最後交回一次
+   - 縮放：縮小＝一層層對半平均（像一般畫布的 'high'；直接一步縮小差很多），放大＝雙線性
+     （試過 Mitchell／Catmull-Rom 三次內插、三線性：跟一般畫布的差距一樣或更大，而且三次內插在整張大小上慢很多）
+     跟一般畫布版平均差：柔焦 100 約 2、光暈 100 約 0.8、漏光／灰塵／顆粒／暗角 ≤0.1
+   - 漏光、灰塵是種子隨機的圖形：照原本的畫法畫在黑底／透明畫布上（參數沒變就不重畫），再疊上去（疊法跟原本數學上一樣）
+   - 只給手機版預覽用（GLP.on＋render 傳 meta.gl）；存檔、放大高解析、總覽牆照舊
+   - 細節（去霧／清晰度／紋理／陰影亮部）、局部遮罩也在裡面（遮罩的範圍圖、顏色表做成貼圖）
+════════════════════════════════════════ */
+const GLP={on:false, ok:true, gl:null, P:null, pool:new Map(), ovKey:'', grainRef:null, alpha:[], mlut:[]};
+/* 顯示晶片被系統收回又還原（手機切到背景常見）→ gpuInit 會換新的 GL；舊的貼圖都失效，全部重建 */
+function _glpReset(gl){ GLP.gl=gl; GLP.P=null; GLP.pool=new Map(); GLP.ovKey=''; GLP.grainRef=null; GLP.alpha=[]; GLP.mlut=[]; }
+const GLP_VS=`attribute vec2 p; varying vec2 uv; void main(){ uv=p*0.5+0.5; gl_Position=vec4(p,0.0,1.0); }`;   /* 畫進貼圖：第 0 列＝照片最上面（跟上傳的貼圖同方向） */
+const GLP_FS={
+  copy:GPU_PREC+`uniform sampler2D s; void main(){ gl_FragColor=texture2D(s,uv); }`,
+  th:GPU_FS_BLOOM,
+  lut:GPU_FS_LUT,
+  det:GPU_FS_DETAIL,
+  mask:GPU_PREC+`uniform sampler2D base; uniform sampler2D lut; uniform sampler2D al; uniform sampler2D bc; uniform float N; uniform float kc;
+void main(){ vec3 c=texture2D(base,uv).rgb; float a=texture2D(al,uv).r;
+  if(a<0.002){ gl_FragColor=vec4(c,1.0); return; }
+  float s=c.b*(N-1.0); float z0=floor(s); float z1=min(z0+1.0,N-1.0); float f=s-z0; float W=N*N;
+  vec2 xy=vec2(c.r*(N-1.0)+0.5, c.g*(N-1.0)+0.5);
+  vec3 n=mix(texture2D(lut,vec2((z0*N+xy.x)/W, xy.y/N)).rgb, texture2D(lut,vec2((z1*N+xy.x)/W, xy.y/N)).rgb, f);
+  if(kc!=0.0){ vec3 w=vec3(0.299,0.587,0.114); float Y=dot(c,w)*255.0, Yb=dot(texture2D(bc,uv).rgb,w)*255.0, t=Y/127.5-1.0;
+    n+=vec3((Y-Yb)*kc*(1.0-t*t)/255.0); }
+  gl_FragColor=vec4(c+(n-c)*a,1.0); }`,
+  soft:GPU_PREC+`uniform sampler2D base; uniform sampler2D b1; uniform sampler2D b2; uniform float a1; uniform float a2;
+void main(){ vec3 d=texture2D(base,uv).rgb;
+  d=mix(d,texture2D(b1,uv).rgb,a1);
+  d=mix(d,max(d,texture2D(b2,uv).rgb),a2);
+  gl_FragColor=vec4(d,1.0); }`,
+  bloom:GPU_PREC+`uniform sampler2D base; uniform sampler2D bA; uniform sampler2D bB; uniform float aA; uniform float aB;
+void main(){ vec3 d=texture2D(base,uv).rgb;
+  d=d+aA*texture2D(bA,uv).rgb*(1.0-d);
+  d=d+aB*texture2D(bB,uv).rgb*(1.0-d);
+  gl_FragColor=vec4(d,1.0); }`,
+  fin:GPU_PREC+`uniform sampler2D base; uniform sampler2D leak; uniform sampler2D grain; uniform sampler2D dust;
+uniform float uL; uniform float ga; uniform float uD; uniform float va; uniform vec2 sz; uniform float gs; uniform float r0; uniform float r1;
+void main(){ vec3 d=texture2D(base,uv).rgb;
+  if(uL>0.5){ vec3 L=texture2D(leak,uv).rgb; d=1.0-(1.0-d)*(1.0-L); }
+  if(ga>0.0){ float g=texture2D(grain,uv*sz/gs).r; vec3 o=mix(2.0*d*g,1.0-2.0*(1.0-d)*(1.0-g),step(0.5,d)); d=mix(d,o,ga); }
+  if(uD>0.5){ vec4 D=texture2D(dust,uv); d=mix(d,D.rgb,D.a); }
+  if(va>0.0){ float r=length(uv*sz-sz*0.5); d=d*(1.0-clamp((r-r0)/(r1-r0),0.0,1.0)*va); }
+  gl_FragColor=vec4(d,1.0); }`,
+};
+function _glpInit(){
+  if(GLP.P) return GLP.P;
+  const gl=GPU.gl;
+  const sh=(type,src)=>{ const o=gl.createShader(type); gl.shaderSource(o,src); gl.compileShader(o); if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+  const P={};
+  for(const k in GLP_FS){
+    for(const fin of (k==='fin'?[true]:[false])){
+      const p=gl.createProgram(); gl.attachShader(p,sh(gl.VERTEX_SHADER,fin?GPU_VS:GLP_VS)); gl.attachShader(p,sh(gl.FRAGMENT_SHADER,GLP_FS[k]));
+      gl.bindAttribLocation(p,0,'p'); gl.linkProgram(p); if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      const u={}, n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);
+      for(let i=0;i<n;i++){ const a=gl.getActiveUniform(p,i); u[a.name]=gl.getUniformLocation(p,a.name); }
+      P[k]={p,u};
+    }
+  }
+  const mk=()=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); return t; };
+  P.leakT=mk(); P.dustT=mk();
+  P.grainT=mk(); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
+  GLP.P=P; return P;
+}
+/* 畫進去用的貼圖（同一個 key 重複用；尺寸變了才重配） */
+function _glpRT(key,w,h){
+  const gl=GPU.gl; let e=GLP.pool.get(key);
+  if(e && e.w===w && e.h===h) return e;
+  if(!e){ e={t:gl.createTexture(), fb:gl.createFramebuffer()}; GLP.pool.set(key,e); }
+  gl.bindTexture(gl.TEXTURE_2D,e.t);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,e.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,e.t,0);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) throw new Error('framebuffer');
+  e.w=w; e.h=h; return e;
+}
+/* 跑一個 pass：dst＝貼圖（null＝畫到 GPU.canvas）；tex＝{uniform 名: 貼圖}；un＝其他 uniform */
+function _glpPass(name,dst,w,h,tex,un){
+  const gl=GPU.gl, P=GLP.P[name];
+  gl.bindFramebuffer(gl.FRAMEBUFFER,dst?dst.fb:null); gl.viewport(0,0,w,h); gl.useProgram(P.p);
+  let unit=0;
+  for(const k in tex){ gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,tex[k]); gl.uniform1i(P.u[k],unit); unit++; }
+  for(const k in (un||{})){ const v=un[k]; if(!P.u[k]) continue; if(Array.isArray(v)) gl.uniform2f(P.u[k],v[0],v[1]); else gl.uniform1f(P.u[k],v); }
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+}
+/* 'high' 縮小：一層層對半（雙線性取在 2×2 中間＝平均），最後一步雙線性到目標大小 */
+function _glpDown(src,tw,th,tag){
+  let cur=src, k=0;
+  while(cur.w>=tw*2 && cur.h>=th*2){
+    const nw=Math.max(tw,Math.ceil(cur.w/2)), nh=Math.max(th,Math.ceil(cur.h/2));
+    const d=_glpRT(tag+'h'+(k++),nw,nh); _glpPass('copy',d,nw,nh,{s:cur.t}); cur=d;
+  }
+  if(cur.w!==tw || cur.h!==th){ const d=_glpRT(tag+'f',tw,th); _glpPass('copy',d,tw,th,{s:cur.t}); cur=d; }
+  return cur;
+}
+function _glpUp(src,tw,th,tag){ const d=_glpRT(tag,tw,th); _glpPass('copy',d,tw,th,{s:src.t}); return d; }
+/* _blurSmall：縮到 1/f（high）再放大 2 倍（high） */
+function _glpBlurSmall(src,f,tag){
+  f=Math.max(2,f);
+  const sw=Math.max(1,Math.round(src.w/f)), sh=Math.max(1,Math.round(src.h/f));
+  const a=_glpDown(src,sw,sh,tag+'d');
+  return _glpUp(a,Math.max(1,sw*2),Math.max(1,sh*2),tag+'u');
+}
+/* 漏光（黑底，screen 疊上去）＋灰塵（透明底，蓋上去）：照原本的畫法、同一串種子亂數 */
+function _glpOverlays(w,h,seed,leak,dust){
+  const key=[w,h,seed,leak,dust].join(',');
+  if(GLP.ovKey===key) return;
+  const gl=GPU.gl, rng=mulberry32(seed||12345);
+  const up=(t,c)=>{ gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c); };
+  const c=document.createElement('canvas'); c.width=w; c.height=h;
+  if(leak>0){ const x=c.getContext('2d'); x.fillStyle='#000'; x.fillRect(0,0,w,h); applyLeak(c,leak,rng); up(GLP.P.leakT,c); }
+  if(dust>0){ c.width=w; applyDust(c,dust,rng); up(GLP.P.dustT,c); }
+  c.width=0; GLP.ovKey=key;
+}
+/* 這次預覽能不能整段在顯示晶片算（render 用來決定拖曳中要不要降解析度：能整段算就不用降） */
+function glPreviewable(srcCanvas,settings){
+  if(!GLP.on || !GLP.ok || !GPU.ok || !srcCanvas) return false;
+  const w=srcCanvas.width, h=srcCanvas.height;
+  return !(w>GPU.maxTex || h>GPU.maxTex || w*h>2.4e6);
+}
+/* 遮罩的範圍圖、顏色表做成貼圖（同一份就不重傳；各留 6 份） */
+function _glpCached(list,ref,make){
+  const gl=GPU.gl; let e=list.find(x=>x.ref===ref);
+  if(!e){ e={ref,t:make()}; list.push(e); if(list.length>6){ const o=list.shift(); gl.deleteTexture(o.t); } }
+  return e.t;
+}
+function _glpTex(w,h,fmt,data){
+  const gl=GPU.gl, t=gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  gl.texImage2D(gl.TEXTURE_2D,0,fmt,w,h,0,fmt,gl.UNSIGNED_BYTE,data);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
+  return t;
+}
+function _glpAlphaTex(A,w,h){
+  return _glpCached(GLP.alpha,A,()=>{ const u=new Uint8Array(w*h); for(let i=0;i<u.length;i++) u[i]=Math.round(A[i]*255); return _glpTex(w,h,GPU.gl.LUMINANCE,u); });
+}
+function _glpMaskLutTex(L){
+  return _glpCached(GLP.mlut,L,()=>{ const N=L.size, W=N*N, D=L.data, u=new Uint8Array(W*N*4);
+    for(let z=0,o=0;z<N;z++)for(let y=0;y<N;y++)for(let x=0;x<N;x++,o+=3){ const q=(y*W+z*N+x)*4;
+      u[q]=Math.round(D[o]*255); u[q+1]=Math.round(D[o+1]*255); u[q+2]=Math.round(D[o+2]*255); u[q+3]=255; }
+    return _glpTex(W,N,GPU.gl.RGBA,u); });
+}
+function glPreview(srcCanvas,settings,seed,photo){
+  if(!glPreviewable(srcCanvas,settings)) return null;
+  const w=srcCanvas.width, h=srcCanvas.height, gl=GPU.gl;
+  if(GLP.gl!==gl) _glpReset(gl);
+  try{
+    _glpInit();
+    const o=settings.opts, k=o.strength/100;
+    /* 1 顏色（跟 gpuColor 同一張合成 LUT） */
+    if(GPU.srcRef!==srcCanvas){ _gpuUpload(0,GPU.t.src,srcCanvas); GPU.srcRef=srcCanvas; }
+    const L=getCombinedLUT(settings);
+    if(GPU.lutRef!==L){ _gpuUpload(1,GPU.t.lut,L.img); GPU.lutRef=L; }
+    let cur=_glpRT('A',w,h);
+    _glpPass('lut',cur,w,h,{src:GPU.t.src,lut:GPU.t.lut},{N:CLUT_N});
+    const other=()=>cur.t===GLP.pool.get('A').t?_glpRT('B',w,h):GLP.pool.get('A');
+    /* 1b 細節：去霧／清晰度／紋理／陰影亮部（模糊版直接取樣小張的＝雙線性放大，跟 makeBlurred 一樣） */
+    const g=settings.grade;
+    if(g && !gradeDetailNeutral(g)){
+      const R=detailRadii(w,h), toneOn=!!(g.hi||g.sh);
+      const bl=(on,f,tag)=>on?_glpBlurSmall(cur,f,tag).t:cur.t;
+      const bd=bl(g.dehaze,R.dehaze,'dd'), bc=bl(g.clar,R.clar,'dc'), bt=bl(g.tex,R.tex,'dt'), bs=bl(toneOn,R.tone,'ds');
+      if(toneOn && GPU.ttKey!==g.hi+','+g.sh){
+        const T=localToneTable(g), px=new Uint8Array(256*4);
+        for(let i=0;i<256;i++){ const v=Math.round(T[i]*256); px[i*4]=v>>8; px[i*4+1]=v&255; px[i*4+3]=255; }
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,GPU.t.tt);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,1,0,gl.RGBA,gl.UNSIGNED_BYTE,px);
+        GPU.ttKey=g.hi+','+g.sh;
+      }
+      const d=other(); _glpPass('det',d,w,h,{base:cur.t,bd,bc,bt,bs,tt:GPU.t.tt},
+        {ks:toneOn?1:0,kd:g.dehaze/100,kc:g.clar/100*0.9,kt:g.tex/100*0.8}); cur=d;
+    }
+    /* 1c 局部遮罩（照 applyMasks：清晰度的模糊版在所有遮罩之前取一次） */
+    const ml=(settings.masks||[]).filter(maskHasEffect);
+    if(ml.length){
+      const bcm=ml.some(m=>m.adj.clar)?_glpBlurSmall(cur,detailRadii(w,h).clar,'mc'):null;
+      for(const m of ml){
+        const at=_glpAlphaTex(maskAlpha(m,w,h,photo),w,h), lt=_glpMaskLutTex(bakeMaskLUT(m.adj));
+        const d=other(); _glpPass('mask',d,w,h,{base:cur.t,lut:lt,al:at,bc:bcm?bcm.t:at},{N:bakeMaskLUT(m.adj).size,kc:(+m.adj.clar||0)/100*0.9}); cur=d;
+      }
+    }
+    /* 2 柔焦 */
+    const soft=o.soft*k;
+    if(soft>0){
+      const a=Math.min(1,soft/100), u=w/900;
+      const b1=_glpBlurSmall(cur,Math.max(2,u*(3+5*a)),'s1'), b2=_glpBlurSmall(cur,Math.max(3,u*(9+15*a)),'s2');
+      const d=other(); _glpPass('soft',d,w,h,{base:cur.t,b1:b1.t,b2:b2.t},{a1:0.5*Math.pow(a,0.55),a2:0.65*Math.pow(a,0.6)}); cur=d;
+    }
+    /* 3 光暈 */
+    const bloom=o.bloom*k;
+    if(bloom>0){
+      const sw=Math.max(1,Math.round(w*0.25)), sh=Math.max(1,Math.round(h*0.25));
+      const sm=_glpRT('bt',sw,sh); _glpPass('th',sm,sw,sh,{src:cur.t},{th:200-bloom*0.55});
+      const mb=(f,tag)=>{ const b=_glpBlurSmall(sm,f,tag); return _glpUp(b,sw,sh,tag+'o'); };
+      const A=mb(2,'bA'), B=mb(5,'bB'), al=Math.min(1,bloom/100);
+      const d=other(); _glpPass('bloom',d,w,h,{base:cur.t,bA:A.t,bB:B.t},{aA:al*0.7,aB:al*0.55}); cur=d;
+    }
+    /* 4 漏光、顆粒、灰塵、暗角 → 畫到 GPU.canvas */
+    const leak=(o.leak||0)*k, dust=o.dust*k, grain=o.grain*k, vig=o.vig*k;
+    _glpOverlays(w,h,seed,leak,dust);
+    if(grain>0){ const t=getGrainTile(); if(GLP.grainRef!==t){ gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,GLP.P.grainT); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,t); GLP.grainRef=t; } }
+    const glc=GPU.canvas; if(glc.width!==w||glc.height!==h){ glc.width=w; glc.height=h; }
+    _glpPass('fin',null,w,h,{base:cur.t,leak:GLP.P.leakT,grain:GLP.P.grainT,dust:GLP.P.dustT},
+      {uL:leak>0?1:0,ga:grain>0?grain/100*0.5:0,uD:dust>0?1:0,va:vig>0?vig/100*0.5:0,sz:[w,h],gs:256*Math.max(1,w/1300),
+       r0:Math.min(w,h)*0.35,r1:Math.hypot(w,h)/2});
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    if(gl.getError()!==gl.NO_ERROR || gl.isContextLost()) throw new Error('WebGL error');
+    return glc;
+  }catch(err){
+    const lost=gl.isContextLost();   /* 被收回：這次走原本的路，還原後重建；其他錯誤（不支援的寫法等）就一直用原本的路 */
+    if(!lost){ console.warn('整段 GPU 預覽停用（改回原本的做法）：',err); GLP.ok=false; }
+    try{ gl.bindFramebuffer(gl.FRAMEBUFFER,null); }catch(e){}
+    _glpReset(null); GPU.srcRef=null; GPU.lutRef=null; GPU.ttKey=null; return null;
+  }
+}
+
 /* ── 日期戳章（7 段顯示數字） ── */
 const SEG7={'0':'abcdef','1':'bc','2':'abged','3':'abgcd','4':'fgbc','5':'afgcd',
   '6':'afgcde','7':'abc','8':'abcdefg','9':'abcdfg'};
@@ -1304,8 +1597,19 @@ function pipeline(sourceImgData, settings, seed, withFrame, srcCanvas, meta){
   /* v7.0 鏡頭：在底片之前先做光學（景深還沒算好就先照原樣顯示） */
   if(mPhoto && srcCanvas && !meta.lensDone && typeof lensApplySource==='function'){   /* lensDone：呼叫的人已經自己套好鏡頭（v8.0 放大細節） */
     const ls=lensApplySource(mPhoto,settings,srcCanvas,false,!!(meta&&meta.finishAt));
-    if(ls){ srcCanvas=ls; sourceImgData=ls._data||(ls._data=ls.getContext('2d').getImageData(0,0,ls.width,ls.height)); }
+    if(ls){ srcCanvas=ls; sourceImgData=null; }   /* 像素資料等走原本的路才讀（整段 GPU 用不到） */
   }
+  /* v8.8 手機版預覽：整段在顯示晶片算（顯示晶片不能用、照片太大、拖曳中的低解析度就走下面原本的路） */
+  if(meta && meta.gl && !meta.finishAt){
+    const g=glPreview(srcCanvas,settings,seed,mPhoto);
+    if(g){
+      if(!settings.deco.dateOn && !withFrame) return g;
+      const out=document.createElement('canvas'); out.width=g.width; out.height=g.height; out.getContext('2d').drawImage(g,0,0);
+      if(settings.deco.dateOn) drawDateStamp(out.getContext('2d'),out.width,out.height,resolveDate(mPhoto,settings.deco));
+      return withFrame ? addFrame(out,settings.deco,mNo) : out;
+    }
+  }
+  if(!sourceImgData) sourceImgData=srcCanvas._data||(srcCanvas._data=srcCanvas.getContext('2d').getImageData(0,0,srcCanvas.width,srcCanvas.height));
   const work=document.createElement('canvas');
   work.width=sourceImgData.width; work.height=sourceImgData.height;
   const c=work.getContext('2d');
@@ -1318,7 +1622,7 @@ function pipeline(sourceImgData, settings, seed, withFrame, srcCanvas, meta){
   c.putImageData(copy,0,0);
   applyGradeDetail(work,settings.grade);
   }
-  applyMasks(work,settings.masks);   /* v6.5 局部調整 */
+  applyMasks(work,settings.masks,mPhoto);   /* v6.5 局部調整（v8.8 人物要照片本身） */
   const k=o.strength/100;
   const rng=mulberry32(seed||12345);
   applySoft(work,o.soft*k);
@@ -1403,7 +1707,7 @@ function renderFullCanvas(photo,frameNo){
   gradePixelPass(copy,photo.settings.grade,filmRange(photo.settings));
   c.putImageData(copy,0,0);
   applyGradeDetail(work,photo.settings.grade);
-  applyMasks(work,photo.settings.masks);   /* v6.5 局部調整 */
+  applyMasks(work,photo.settings.masks,photo);   /* v6.5 局部調整 */
   const k=o.strength/100;
   const rng=mulberry32(photo.seed||12345);
   applySoft(work,o.soft*k);
@@ -1477,7 +1781,24 @@ const _maskAlphaCache=new Map();
 function _maskGeomKey(m){
   return JSON.stringify([m.type,m.invert?1:0,m.x0,m.y0,m.x1,m.y1,m.cx,m.cy,m.rx,m.ry,m.feather,m.flow,m.strokes]);
 }
-function maskAlpha(m,W,H){
+function maskAlpha(m,W,H,photo){
+  /* v8.8 人物：照片的 AI 輪廓（photo.subjMatte）照同一套裁切旋轉對齊；還沒算好＝沒效果（算好會重畫），不快取 */
+  if(m.type==='subject'){
+    const mt=photo&&photo.subjMatte;
+    if(!mt){ if(photo && !photo._smErr && typeof ensureSubjectMatte==='function') ensureSubjectMatte(photo);   /* 失敗過就不自己重試（按「重試」才再跑） */ const Z=new Float32Array(W*H); if(m.invert) Z.fill(1); return Z; }
+    const skey=W+'x'+H+'|subject|'+(m.invert?1:0)+'|'+(photo._smGen||0)+'|'+JSON.stringify(photo.settings.crop);
+    const sh=_maskAlphaCache.get(skey); if(sh){ _maskAlphaCache.delete(skey); _maskAlphaCache.set(skey,sh); return sh; }
+    let c=prepareSource(photo,Math.max(W,H),mt);   /* 通常剛好 W×H；差一兩像素才再縮放一次（存大圖時不多開一張大畫布） */
+    if(c.width!==W || c.height!==H){ const c2=document.createElement('canvas'); c2.width=W; c2.height=H;
+      const x2=c2.getContext('2d'); x2.imageSmoothingQuality='high'; x2.drawImage(c,0,0,W,H); c.width=0; c=c2; }
+    const d=c.getContext('2d').getImageData(0,0,W,H).data; c.width=0;
+    const A=new Float32Array(W*H);
+    for(let i=0;i<A.length;i++) A[i]=d[i*4]/255;
+    if(m.invert) for(let i=0;i<A.length;i++) A[i]=1-A[i];
+    _maskAlphaCache.set(skey,A);
+    if(_maskAlphaCache.size>16) _maskAlphaCache.delete(_maskAlphaCache.keys().next().value);
+    return A;
+  }
   const key=W+'x'+H+'|'+_maskGeomKey(m);
   const hit=_maskAlphaCache.get(key);
   if(hit){ _maskAlphaCache.delete(key); _maskAlphaCache.set(key,hit); return hit; }
@@ -1568,7 +1889,7 @@ function bakeMaskLUT(a){
 }
 
 /* ── 套用全部遮罩（就地改 canvas）── */
-function applyMasks(canvas,masks){
+function applyMasks(canvas,masks,photo){
   const list=(masks||[]).filter(maskHasEffect);
   if(!list.length) return;
   const W=canvas.width, H=canvas.height, c=canvas.getContext('2d');
@@ -1579,7 +1900,7 @@ function applyMasks(canvas,masks){
     blurD=blurredData(canvas,R.clar);
   }
   for(const m of list){
-    const A=maskAlpha(m,W,H), lut=bakeMaskLUT(m.adj), N=lut.size, NN=N*N, L=lut.data, N1=N-1, s=N1/255;
+    const A=maskAlpha(m,W,H,photo), lut=bakeMaskLUT(m.adj), N=lut.size, NN=N*N, L=lut.data, N1=N-1, s=N1/255;
     const kc=(+m.adj.clar||0)/100*0.9;
     for(let p=0,i=0;p<A.length;p++,i+=4){
       const a=A[p]; if(a<0.002) continue;
@@ -1619,7 +1940,103 @@ function applyCodeToSettings(st,code){
   if(s.deco) st.deco={...defaultDeco(),...s.deco};
   st.grade=s.grade?normGrade(s.grade):defaultGrade();
   [...BASIC,...FILM].forEach(d=>{ if(s[d.id]!==undefined) st.opts[d.id]=+s[d.id]; });
+  if(s.rr) st.opts.rr=1; else delete st.opts.rr;
+  delete st.ai;
   return st;
+}
+
+/* ═══ v8.8 AI 富士調色 ═══
+   jp  「日系富士」：網路上大家說的富士色（偏冷、低飽和、對比放柔、綠偏青、藍收斂、膚色乾淨、暗部微微抬起）
+   sooc「富士直出」：CLASSIC CHROME 重算（opts.rr）＋X-T30 II 配方（色彩 +3、色彩效果強、藍色色彩效果強、顆粒弱、白平衡偏移 R+2 B+2）
+   AI 先看照片修基礎，再套色調：
+   - 曝光：有臉 → 臉中間的皮膚亮度（亮的那 30%）落在正常範圍就不動；沒臉 → 整張的平均亮度。差一點點不動，要動只修六成，不能讓亮處爆掉
+   - 白平衡：照片裡接近灰白的地方 → 拉回中性（留一點暖），只修一半
+   - 亮處有一片爆白 → 亮部往回拉；最暗的地方全黑 → 陰影抬一點
+   色調本身（曲線、混色、色彩效果）用的都是調色分頁裡看得到的參數，套完可以自己再調 */
+const FUJI_LOOKS=[
+  {id:'jp',   name:'日系富士', desc:'AI・淡雅冷調'},
+  {id:'sooc', name:'富士直出', desc:'AI・CLASSIC CHROME'},
+];
+function fujiLutId(film){ const l=LUTS.find(l=>l.id.startsWith('lut_FLog2C_to_'+film+'_')); return l?l.id:null; }
+function _fujiSkin(r,g,b){
+  const cb=128-0.168736*r-0.331264*g+0.5*b, cr=128+0.5*r-0.418688*g-0.081312*b;
+  return cb>=77&&cb<=127&&cr>=137&&cr<=170&&r>g&&r>60;
+}
+/* img：裁切後的預覽原圖（ImageData）；faces：同一張圖上的臉 [{x0,y0,x1,y1}]（0～1） */
+function fujiAnalyze(img,faces){
+  const W=img.width, H=img.height, D=img.data;
+  const fb=(faces||[]).map(f=>{ const w=f.x1-f.x0, h=f.y1-f.y0;   /* 臉中間（去掉頭髮、背景、下巴外） */
+    return [(f.x0+w*0.2)*W,(f.x1-w*0.2)*W,(f.y0+h*0.25)*H,(f.y1-h*0.1)*H]; });
+  const step=Math.max(1,Math.round(Math.sqrt(W*H/120000)));
+  const Ys=[], skin=[]; let nr=0,ng=0,nb=0,nn=0, clip=0, tot=0, lsum=0;
+  for(let y=0;y<H;y+=step) for(let x=0;x<W;x+=step){
+    const i=(y*W+x)*4, r=D[i], g=D[i+1], b=D[i+2];
+    const lr=SRGB2LIN[r], lg=SRGB2LIN[g], lb=SRGB2LIN[b], Y=0.2126*lr+0.7152*lg+0.0722*lb;
+    tot++; Ys.push(Y); lsum+=Math.log(Y+1e-4);
+    const mx=Math.max(r,g,b), mn=Math.min(r,g,b);
+    if(mx>=250) clip++;
+    if(fb.length && _fujiSkin(r,g,b) && fb.some(q=>x>=q[0]&&x<=q[1]&&y>=q[2]&&y<=q[3])) skin.push(Y);
+    if(mx>40 && mx<245 && (mx-mn)/mx<0.28){ nr+=lr; ng+=lg; nb+=lb; nn++; }
+  }
+  const pct=(a,q)=>{ const s=Float32Array.from(a).sort(); return s[Math.min(s.length-1,Math.floor(q*s.length))]; };
+  const band=(v,lo,hi)=>v<lo?lo/v:v>hi?hi/v:1;
+  const geo=Math.exp(lsum/tot), out={base:'整張', faces:fb.length};
+  let ratio;
+  if(skin.length>=24){ const sk=pct(skin,0.7); ratio=band(sk,0.20,0.48); out.base='皮膚'; out.skin=+sk.toFixed(3); }
+  else ratio=band(geo,0.10,0.24);
+  let ev=Math.log2(ratio);
+  ev=Math.abs(ev)<0.2?0:ev*0.6;
+  const p99=pct(Ys,0.99);
+  if(ev>0) ev=Math.min(ev,Math.max(0,Math.log2(0.85/Math.max(1e-4,p99))));
+  out.ev=+ev.toFixed(3); out.geo=+geo.toFixed(3);
+  /* 白平衡：要乘上去的比例（線性光），只修一半 */
+  out.qT=1; out.qG=1;
+  if(nn>tot*0.03){
+    const rb=nr/nb, gm=ng/((nr+nb)/2);
+    out.qT=Math.sqrt(1.05/rb); out.qG=Math.sqrt(1/gm); out.rb=+rb.toFixed(3); out.gm=+gm.toFixed(3);
+  }
+  const cf=clip/tot, p03=pct(Ys,0.03);
+  out.hi=cf>0.01?-Math.round(Math.min(45,10+cf*400)):0;
+  out.sh=p03<0.004?12:0;
+  out.clip=+cf.toFixed(3);
+  return out;
+}
+/* 比例 → 色溫／色調滑桿（跟 lutPixelPass／buildLUTs 的公式反過來）。enc：濾鏡是在 sRGB 數值上乘（內建濾鏡），要先換算 */
+function _fujiWB(an,enc){
+  const p=enc?1/2.2:1, q=Math.pow(an.qT,p), qg=Math.pow(an.qG,p);
+  const t=280*(q-1)/(q+1), n=(1-qg)/(1/400+qg/800);
+  return [Math.max(-25,Math.min(25,Math.round(t))), Math.max(-10,Math.min(10,Math.round(n)))];
+}
+/* 把 AI 色調套到 st（就地修改；裁切、邊框、遮罩、鏡頭都不動）。富士直出要 LUT 包，沒有回 false */
+function fujiApply(st,look,an){
+  const old=st;
+  if(look==='sooc'){
+    const id=fujiLutId('CLASSIC_CHROME'); if(!id) return false;
+    const n=makeSettings(id), [t,k]=_fujiWB(an,false), g=n.grade;
+    Object.assign(n.opts,{strength:100, exp:Math.max(-50,Math.min(50,Math.round(100*an.ev))), contrast:0, fade:0,
+      temp:t, tint:k+3, sat:12, grain:22, vig:0, rr:1});
+    Object.assign(g,{hi:an.hi, sh:an.sh, cce:100, fxb:100});
+    Object.assign(old,{filmId:n.filmId, opts:n.opts, grade:g, ai:'sooc'});
+  }else{
+    const n=makeSettings('none'), [t,k]=_fujiWB(an,true), g=n.grade;
+    Object.assign(n.opts,{exp:Math.max(-40,Math.min(40,Math.round(100*an.ev/2.2))), contrast:-6, fade:10,
+      temp:t-9, tint:k+3, sat:-20});
+    Object.assign(g,{hi:Math.min(-30,an.hi), sh:Math.max(12,an.sh)});
+    Object.assign(g.hsl,{red:[8,-15,0], orange:[12,-8,4], yellow:[-5,-25,5], green:[45,-30,0],
+      aqua:[0,-15,5], blue:[-15,-40,-8], purple:[0,-30,0], magenta:[10,-25,0]});
+    g.cg.sh=[190,15,0];
+    Object.assign(old,{filmId:'none', opts:n.opts, grade:g, ai:'jp'});
+  }
+  return true;
+}
+/* 給使用者看的一句話：AI 改了什麼 */
+function fujiNote(an){
+  const a=[];
+  if(an.ev) a.push('曝光 '+(an.ev>0?'+':'')+an.ev.toFixed(1));
+  if(Math.abs(Math.log(an.qT))>0.02 || Math.abs(Math.log(an.qG))>0.02) a.push('白平衡');
+  if(an.hi) a.push('救回亮部');
+  if(an.sh) a.push('暗部');
+  return a.length?'AI 修了'+a.join('、'):'AI：曝光、白平衡都剛好，沒動';
 }
 
 /* ═══ LUT 包：同網域 luts.zip，存在 IndexedDB（兩個版本共用同一份快取） ═══ */

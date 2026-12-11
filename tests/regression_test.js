@@ -152,7 +152,7 @@ const CASES = [
 
   /* 5. 寬螢幕開手機版：置中＋電腦版連結 */
   const wide = await open('/filmlab/', { width: 1440, height: 900 }, '手機版寬螢幕');
-  await addPhotos(wide, 1); await wide.waitForFunction('photos.length===1 && cv.width>0');
+  await addPhotos(wide, 1); await wide.waitForFunction('photos.length>=1 && cv.width>0');   /* v8.8 自動保存：同一個瀏覽器會先接回手機版那頁的照片 */
   await new Promise(r => setTimeout(r, 600));
   await wide.bringToFront(); await new Promise(r=>setTimeout(r,300)); await wide.screenshot({ path: SHOTS + '/5_手機版_寬螢幕.png' });
 

@@ -133,7 +133,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const res = []; let prev = __T.snap();
     const cats = LUT_CATEGORIES.map(c => c.name);
     const visit = async () => {
-      for (const b of [...document.querySelectorAll('#films .film')]) {
+      for (const b of [...document.querySelectorAll('#films .film:not(.ai)')]) {   /* AI 富士調色卡另外測（mobile_fujiai_test） */
         const id = b.dataset.id; if (res.some(r => r.id === id)) continue;
         b.click(); await __T.settle();
         const s = __T.snap(), d = __T.diff(prev, s); prev = s;

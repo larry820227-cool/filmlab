@@ -12,8 +12,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
 <script src="jszip.min.js"></script>
-<script src="engine.js?v=71"></script>
-<script src="lens.js?v=13"></script>
+<script src="engine.js?v=72"></script>
+<script src="lens.js?v=14"></script>
 <style>
   :root{
     --body:#faf3e6; --panel:#fffaf0; --panel-2:#f1e5cf; --line:#dcc9a8;
@@ -110,6 +110,9 @@
     width:16px;height:16px;line-height:14px;border-radius:3px;cursor:pointer;font-size:11px;display:none;padding:0}
   .film:hover .rm-lut{display:block}
   .film:hover .lut-badge{display:none}
+  .film .lut-badge.ai-b{background:var(--fuji-green)}
+  .film.ai:hover .lut-badge{display:block}
+  @keyframes aiSpin{to{transform:rotate(360deg)}}
   .lut-add{border:1.5px dashed var(--line);border-radius:6px;background:transparent;color:var(--ink-dim);
     padding:14px 8px;cursor:pointer;font-family:inherit;font-size:11.5px;grid-column:span 2;transition:.15s;
     display:flex;flex-direction:column;align-items:center;gap:4px}
@@ -331,6 +334,9 @@
     }
     .film .lut-badge{position:absolute;top:-2px;right:-2px;left:auto;font-size:7px;padding:1px 4px;border-radius:6px}
     .film .rm-lut{position:absolute;top:0;right:0;left:auto;width:18px;height:18px;line-height:16px;font-size:10px}
+    /* v8.8 AI 富士調色卡：分析中外圈轉一圈 */
+    .film.ai.busy .body::after{content:'';position:absolute;inset:-2px;border-radius:50%;border:2px solid transparent;
+      border-top-color:var(--fuji-green);animation:aiSpin .8s linear infinite}
     .lut-add{grid-column:auto;flex:0 0 auto;min-width:64px;padding:0;background:transparent;border:none;
       display:flex;flex-direction:column;align-items:center}
     .lut-add .plus{display:flex;align-items:center;justify-content:center;
@@ -408,6 +414,29 @@
   .gr-quick{display:flex;gap:6px;align-items:center;margin-top:8px;font-size:12px;color:var(--ink-dim)}
   .gr-quick button{font-family:inherit;font-size:12px;padding:5px 10px;border-radius:14px;border:1.5px dashed var(--line);
     background:transparent;color:var(--ink);cursor:pointer}
+  /* v8.8 上一步／下一步：頂端右邊一顆膠囊（跟其他圓鈕同樣虛線框） */
+  .active-tag-bar .undo-pill{display:none;align-items:center;height:34px;border-radius:17px;background:var(--panel);
+    border:1.5px dashed var(--line);box-shadow:0 2px 8px rgba(150,105,55,.12);margin-right:4px}
+  .active-tag-bar .undo-pill.on{display:flex}
+  .active-tag-bar .top-actions .undo-pill button{width:36px;height:100%;border:none;background:transparent;box-shadow:none;border-radius:0;
+    display:flex;align-items:center;justify-content:center;padding:0;color:var(--ink);position:relative}
+  .active-tag-bar .top-actions .undo-pill button+button{border-left:1px dashed var(--line)}
+  .active-tag-bar .top-actions .undo-pill button::after{content:'';position:absolute;inset:-6px -2px}
+  .active-tag-bar .top-actions .undo-pill button:disabled{color:var(--line);cursor:default}
+  .active-tag-bar .tag-name{max-width:calc(100% - 220px)}
+  .mk-person{vertical-align:-2px}
+  .fl-toast{position:fixed;left:50%;top:calc(var(--top-h,44px) + env(safe-area-inset-top,0px) + 12px);transform:translate(-50%,-4px);z-index:40;
+    background:rgba(40,30,20,.72);color:#fff;font-size:13px;padding:6px 16px;border-radius:15px;pointer-events:none;white-space:nowrap;
+    opacity:0;transition:opacity .6s ease,transform .6s ease}
+  .fl-toast.on{opacity:1;transform:translate(-50%,0)}
+  /* v8.8 曲線右邊一欄：色版 2×2、快速三顆、重設（快速原本在曲線下面，手機上要滑才看得到） */
+  .gr-side{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+  .gr-side #grChan{display:grid;grid-template-columns:1fr 1fr;gap:6px;min-width:0}
+  .gr-side .gr-quick{flex-direction:column;align-items:stretch;gap:5px;margin-top:0}
+  .gr-side .gr-quick span{font-size:11px;letter-spacing:.08em;padding-left:2px}
+  .gr-side .gr-quick button{padding:6px 4px;min-height:30px}
+  .gr-side .gr-ghost{font-family:inherit;font-size:11.5px;color:var(--ink-dim);background:transparent;border:none;text-decoration:underline;
+    padding:6px 0;cursor:pointer;align-self:center}
   .gr-dots{display:flex;justify-content:space-between;gap:4px;padding:2px 2px 8px}
   .g-dot{width:30px;height:30px;border-radius:50%;border:3px solid var(--panel);box-shadow:0 0 0 1.5px var(--line);
     cursor:pointer;position:relative;padding:0}
@@ -597,7 +626,7 @@
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v8.7</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v8.8</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY</div>
 </header>
 
@@ -704,12 +733,14 @@
     <div class="gr-sub" data-sub="curve">
       <div class="gr-curve-wrap">
         <canvas id="curveCv" width="520" height="520"></canvas>
-        <div class="gr-chan" id="grChan">
-          <button data-ch="rgb" class="on">RGB</button><button data-ch="r" class="c-r">紅</button><button data-ch="g" class="c-g">綠</button><button data-ch="b" class="c-b">藍</button>
+        <div class="gr-side">
+          <div class="gr-chan" id="grChan">
+            <button data-ch="rgb" class="on">RGB</button><button data-ch="r" class="c-r">紅</button><button data-ch="g" class="c-g">綠</button><button data-ch="b" class="c-b">藍</button>
+          </div>
+          <div class="gr-quick"><span>快速</span><button data-quick="fade">褪色</button><button data-quick="scurve">S 曲線</button><button data-quick="matte">霧面</button></div>
           <button id="curveReset" class="gr-ghost">重設</button>
         </div>
       </div>
-      <div class="gr-quick"><span>快速：</span><button data-quick="fade">褪色</button><button data-quick="scurve">S 曲線</button><button data-quick="matte">霧面</button></div>
       <div class="note">點空白處加點・拖曳調整・把點拖出框外刪除</div>
     </div>
     <div class="gr-sub" data-sub="mix">
@@ -729,7 +760,7 @@
     </div><div class="tab-panel" data-tab="mask">
     <div id="maskPanel" style="display:flex;flex-direction:column;gap:10px">
       <div id="mkHome" style="display:flex;flex-direction:column;gap:10px">
-        <div class="mk-add"><button data-add="linear">▤ 漸層</button><button data-add="radial">◯ 圓形</button><button data-add="brush">🖌 筆刷</button></div>
+        <div class="mk-add"><button data-add="linear">▤ 漸層</button><button data-add="radial">◯ 圓形</button><button data-add="brush">🖌 筆刷</button><button data-add="subject"><svg class="mk-person" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5c.8-4 3.8-6.2 7.5-6.2s6.7 2.2 7.5 6.2"/></svg> 人物</button></div>
         <div class="mk-list" id="mkList"></div>
         <div class="note" id="mkHint">只調照片的一部分，例如天空壓暗、人臉提亮。遮罩只屬於這張照片，不會跟著「套用到其他照片」。</div>
       </div>
@@ -845,12 +876,14 @@
 <div class="active-tag-bar" id="activeTagBar">
   <div class="tag-name" id="activeTagName">—</div>
   <div class="top-actions">
+    <span class="undo-pill" id="undoPill"><button id="undoBtn" title="上一步" disabled><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button id="redoBtn" title="下一步" disabled><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button></span>
     <button id="topAdd" title="加照片">＋</button>
     <button id="topCompare" title="對比原圖">⇆</button>
     <button id="topGallery" title="濾鏡總覽">▦</button>
   </div>
 </div>
 
+<div class="fl-toast" id="flToast"></div>
 <div class="panel-mask" id="panelMask"></div>
 
 <nav class="mobile-tabbar" id="mobileTabbar">
@@ -890,7 +923,7 @@
 
 <script>
 /* ════════════════════════════════════════
-   FILM LAB v8.7 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
+   FILM LAB v8.8 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
    新增：日期戳章(7段顯示) / 漏光(種子隨機) /
    底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
 ════════════════════════════════════════ */
@@ -976,7 +1009,7 @@ function setSliderUI(id,val){
 }
 function loadSettingsToPanel(st){
   Object.keys(sliderEls).forEach(k=>setSliderUI(k, st.opts[k]));
-  document.querySelectorAll('.film').forEach(f=>f.classList.toggle('active', f.dataset.id===st.filmId));
+  document.querySelectorAll('.film').forEach(f=>f.classList.toggle('active', st.ai ? f.dataset.ai===st.ai : (!f.dataset.ai && f.dataset.id===st.filmId)));
   $('cropAspect').value=st.crop.aspect;
   $('s_cropAngle').value=st.crop.angle;
   $('v_cropAngle').textContent=st.crop.angle+'°';
@@ -1115,6 +1148,7 @@ $('dateText').addEventListener('input',()=>{
 function selectFilm(id){
   const f=findFilm(id); if(!f)return;
   const st=curSettings();
+  if(st.ai){ delete st.ai; delete st.opts.rr; st.grade=defaultGrade(); }   /* v8.8 離開 AI 色調：它套的調色一起清掉 */
   st.filmId=f.id;
   [...BASIC,...FILM].forEach(s=>{
     if(s.id==='strength')return;
@@ -1165,9 +1199,22 @@ function renderFilms(){
     requestAnimationFrame(()=>{ const a=catBar.querySelector('.active'); if(a) catBar.scrollLeft=Math.max(0,a.offsetLeft-catBar.offsetLeft-8); });
   }
 
-  list.forEach(f=>{
+  const AI_DOT={jp:'linear-gradient(135deg,#a9cdc8,#eee5d6)', sooc:'linear-gradient(135deg,#2d4a6e,#7a7a4c 55%,#a3452e)'};
+  const aiCards=FUJI_LOOKS.map(L=>{
     const b=document.createElement('button');
-    b.className='film'+(f.id===curSettings().filmId?' active':'');
+    b.className='film ai'+(curSettings().ai===L.id?' active':'')+(_aiBusy===L.id?' busy':'');
+    b.dataset.ai=L.id;
+    b.innerHTML=`<div class="stripe" style="background:${AI_DOT[L.id]}"></div>
+      <div class="body" style="--film-color:${AI_DOT[L.id]}"></div>
+      <div class="name">${L.name}</div>
+      <div class="desc">${L.desc}</div><span class="lut-badge ai-b">AI</span>`;
+    b.onclick=()=>runFujiAI(L.id);
+    return b;
+  });
+  list.forEach((f,idx)=>{
+    if(idx===1) aiCards.forEach(b=>box.appendChild(b));   /* v8.8 AI 富士調色：放在原圖後面 */
+    const b=document.createElement('button');
+    b.className='film'+(f.id===curSettings().filmId&&!curSettings().ai?' active':'');
     b.dataset.id=f.id;
     b.innerHTML=`<div class="stripe" style="background:${f.stripe}"></div>
       <div class="body" style="--film-color:${f.stripe}"></div>
@@ -1296,7 +1343,9 @@ function stColor(st){
   const f=findFilm(st.filmId);
   return f?f.stripe:'#555';
 }
+const _aiLook=st=>st.ai&&FUJI_LOOKS.find(L=>L.id===st.ai);
 function stLabel(st){
+  if(_aiLook(st)) return _aiLook(st).name;
   if(filmNeutral(st))return '原圖';
   const f=findFilm(st.filmId);
   return f?f.name:'—';
@@ -1375,20 +1424,59 @@ function selectPhoto(i){
   rebuildStrip();render();updateTopBar();
 }
 
+/* ═══ v8.8 AI 富士調色 ═══
+   點「日系富士／富士直出」→ 找臉（跟鏡頭同一個小模型，1.5MB）→ engine.js 的 fujiAnalyze 看曝光／白平衡／亮暗 → fujiApply 套色調
+   每次點都重新看這張照片（裁切後的畫面）；套完照樣可以自己調，不喜歡按上一步 */
+let _aiBusy=null;
+async function _aiFaces(p){
+  if(!p._aiFaces){
+    if(p.faces) p._aiFaces=p.faces;
+    else if(typeof _lensFaces==='function'){
+      try{ p._aiFaces=await Promise.race([_lensFaces(p.img), new Promise((_,j)=>setTimeout(()=>j(new Error('找臉逾時')),20000))]); }
+      catch(e){ console.warn('AI 找臉失敗（改看整張）',e); return []; }
+    }else return [];
+  }
+  return p._aiFaces.map(f=>{
+    const a=lensMapPoint(p,f.x0,f.y0), b=lensMapPoint(p,f.x1,f.y1);
+    return {x0:Math.min(a[0],b[0]), x1:Math.max(a[0],b[0]), y0:Math.min(a[1],b[1]), y1:Math.max(a[1],b[1])};
+  }).filter(f=>f.x1>0 && f.x0<1 && f.y1>0 && f.y0<1);
+}
+async function runFujiAI(look){
+  const p=cur(); if(!p || _aiBusy) return;
+  const card=()=>document.querySelector('.film[data-ai="'+look+'"]');
+  _aiBusy=look; if(card()) card().classList.add('busy');
+  try{
+    if(look==='sooc' && !fujiLutId('CLASSIC_CHROME')){ flToast('富士 LUT 載入中，好了會自動套用…'); await _lutsP; }
+    if(look==='sooc' && !fujiLutId('CLASSIC_CHROME')){ flToast('富士 LUT 沒有載入成功，暫時不能用富士直出'); return; }
+    const faces=await _aiFaces(p);
+    if(cur()!==p || !previewOriginal) return;
+    const an=fujiAnalyze(previewOriginal,faces);
+    p._aiLog=an;
+    if(!fujiApply(p.settings,look,an)) return;
+    loadSettingsToPanel(p.settings);
+    queueRender(); updateStripBadges(); updateTopBar();
+    flToast(fujiNote(an));
+  }catch(e){ console.warn('AI 富士調色失敗',e); flToast('AI 調色失敗，再試一次'); }
+  finally{ _aiBusy=null; document.querySelectorAll('.film.ai.busy').forEach(b=>b.classList.remove('busy')); }
+}
+
 /* ── 套用到勾選 / 全部（不含構圖） ── */
 function copyLook(src){
   return { filmId:src.filmId,
            grade:JSON.parse(JSON.stringify(G(src))),
            opts:JSON.parse(JSON.stringify(src.opts)),
            deco:JSON.parse(JSON.stringify(src.deco)),
-           lens:src.lens?{f:src.lens.f,fl:lensFl(src.lens),dist:src.lens.dist,fx:null,fy:null}:null };
+           lens:src.lens?{f:src.lens.f,fl:lensFl(src.lens),dist:src.lens.dist,fx:null,fy:null}:null,
+           ai:src.ai };
 }
+const _setAi=(st,ai)=>{ if(ai) st.ai=ai; else delete st.ai; };
 $('applyChecked').onclick=()=>{
   const look=copyLook(curSettings());
   let n=0;
   photos.forEach((p,i)=>{
     if(p.checked && i!==currentIdx){
       Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco)),grade:JSON.parse(JSON.stringify(look.grade)),lens:look.lens?Object.assign({},look.lens):p.settings.lens});
+      _setAi(p.settings,look.ai);
       n++;
     }
   });
@@ -1398,7 +1486,7 @@ $('applyChecked').onclick=()=>{
 $('applyAll').onclick=()=>{
   const look=copyLook(curSettings());
   photos.forEach((p,i)=>{
-    if(i!==currentIdx)Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco)),grade:JSON.parse(JSON.stringify(look.grade)),lens:look.lens?Object.assign({},look.lens):p.settings.lens});
+    if(i!==currentIdx){ Object.assign(p.settings,{filmId:look.filmId,opts:JSON.parse(JSON.stringify(look.opts)),deco:JSON.parse(JSON.stringify(look.deco)),grade:JSON.parse(JSON.stringify(look.grade)),lens:look.lens?Object.assign({},look.lens):p.settings.lens}); _setAi(p.settings,look.ai); }
   });
   updateStripBadges();
   flashProgress('已套用到全部照片 ✔');
@@ -1424,10 +1512,12 @@ const FAST_BUDGET=40;
 let _fullMs=0, _dragLow=false;
 function render(){
   const p=cur(); if(!p||!previewOriginal)return;
-  if(!interacting) _dragLow=false;
+  /* v8.8 能整段在顯示晶片算（glPreview）就一直用完整畫質，不降解析度 */
+  const glOK=typeof glPreviewable==='function' && glPreviewable(previewOriginalCanvas,p.settings);
+  if(!interacting || glOK) _dragLow=false;
   else if(!_dragLow && _fullMs>FAST_BUDGET) _dragLow=true;
   const low=!!(interacting && _dragLow && previewLowCanvas);
-  const meta={photo:p,frameNo:currentIdx+1};
+  const meta={photo:p,frameNo:currentIdx+1,gl:true};   /* v8.8 整段在顯示晶片算 */
   if(low) meta.finishAt=[previewOriginalCanvas.width,previewOriginalCanvas.height];
   /* 編輯遮罩時不加邊框，照片上的控制點才對得上 */
   const frameOn=zFrameOn();
@@ -1568,7 +1658,7 @@ function zFree(keepOrig){
   zHi=keepOrig ? {key:'',okey:zHi.okey,orig:zHi.orig,out:null} : null;
 }
 function zOKey(p){ if(!p) return ''; if(!p._zid) p._zid=++_zId; return p._zid+'|'+JSON.stringify(p.settings.crop); }
-function zKey(p,frameOn){ return zOKey(p)+'|'+currentIdx+'|'+(p.depth?1:0)+'.'+(p._lb?p._lb.gen:0)+'|'+(frameOn?1:0)+'|'+JSON.stringify(p.settings); }
+function zKey(p,frameOn){ return zOKey(p)+'|'+currentIdx+'|'+(p.depth?1:0)+'.'+(p._lb?p._lb.gen:0)+'.'+(p._smGen||0)+'|'+(frameOn?1:0)+'|'+JSON.stringify(p.settings); }
 function zHiFor(p,frameOn){
   if(!zOn()) return null;
   const k=zKey(p,frameOn);
@@ -1925,8 +2015,8 @@ function updateTopBar(){
   const el=$('activeTagName');
   if(!el)return;
   const s=curSettings();
-  const f=findFilm(s.filmId);
-  el.textContent=(f?f.name:'—')+(s.opts.strength<100?'  ·  '+s.opts.strength+'%':'');
+  const f=findFilm(s.filmId), A=_aiLook(s);
+  el.textContent=(A?A.name:f?f.name:'—')+(s.opts.strength<100?'  ·  '+s.opts.strength+'%':'');
 }
 
 /* ═══ 從 GitHub Release 下載 LUT ZIP 包 ═══ */
@@ -2050,6 +2140,9 @@ function initGradeUI(){
   const L=root.querySelector('#grLight');
   [['hi','亮部'],['sh','陰影'],['wh','白色'],['bl','黑色'],['vib','自然飽和度']].forEach(([k,n])=>
     gSlider(L,{name:n,min:-100,max:100,get:()=>g()[k],set:v=>g()[k]=v}));
+  /* v8.8 富士相機的色彩效果／藍色色彩效果（0＝關，50＝弱，100＝強） */
+  [['cce','色彩效果'],['fxb','藍色效果']].forEach(([k,n])=>
+    gSlider(L,{name:n,min:0,max:100,get:()=>g()[k]||0,set:v=>g()[k]=v}));
   /* ── 細節 ── */
   const D=root.querySelector('#grDetail');
   [['clar','清晰度'],['tex','紋理'],['dehaze','去朦朧']].forEach(([k,n])=>
@@ -2302,8 +2395,8 @@ if($('gpuBadge')) $('gpuBadge').onclick=()=>{
 ════════════════════════════════════════ */
 let maskSel=-1, maskShow=true, maskCreating=null, maskErase=false, maskSeg='area';
 let _mkDrag=null, _mkTouch=null, _mkSeq=1;
-const MASK_LABEL={linear:'漸層',radial:'圓形',brush:'筆刷'};
-const MASK_ICON={linear:'▤',radial:'◯',brush:'🖌'};
+const MASK_LABEL={linear:'漸層',radial:'圓形',brush:'筆刷',subject:'人物'};
+const MASK_ICON={linear:'▤',radial:'◯',brush:'🖌',subject:'<svg class="mk-person" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5c.8-4 3.8-6.2 7.5-6.2s6.7 2.2 7.5 6.2"/></svg>'};
 const mkOv=$('maskOv'), mkCtx=mkOv.getContext('2d');
 const _clamp=(v,a,b)=>v<a?a:v>b?b:v;
 
@@ -2330,9 +2423,10 @@ function addMask(type){
   if(type==='linear') Object.assign(m,{x0:0.5,y0:0.12,x1:0.5,y1:0.55});
   if(type==='radial') Object.assign(m,{cx:0.5,cy:0.5,rx:0.25,ry:Math.min(0.45,0.25*ar),feather:50});
   if(type==='brush')  Object.assign(m,{strokes:[],feather:50,flow:100,size:8});
-  m.adj.exp=type==='brush'?20:-20;      /* 先給一點效果，看得出範圍；之後到「調整」改 */
+  m.adj.exp=(type==='brush'||type==='subject')?20:-20;      /* 先給一點效果，看得出範圍；之後到「調整」改 */
   ms.push(m); maskSel=ms.length-1;
-  maskCreating=(type==='brush')?null:type;
+  maskCreating=(type==='brush'||type==='subject')?null:type;   /* v8.8 人物不用畫：AI 框好 */
+  if(type==='subject' && typeof ensureSubjectMatte==='function') ensureSubjectMatte(p);
   maskErase=false; maskShow=true; $('mkShow').checked=true; maskSeg='area';
   enterMaskMode(); maskChanged(false);
 }
@@ -2369,7 +2463,7 @@ function maskSummary(m){
 function syncMaskList(){
   const box=$('mkList'); const ms=curMasks();
   box.innerHTML='';
-  if(!ms||!ms.length){ box.innerHTML='<div class="mk-empty">還沒有遮罩。點上面選一種，再用手指在照片上拉出範圍。</div>'; return; }
+  if(!ms||!ms.length){ box.innerHTML='<div class="mk-empty">還沒有遮罩。點上面選一種，再用手指在照片上拉出範圍；「人物」不用畫，AI 自動框。</div>'; return; }
   ms.forEach((m,i)=>{
     const row=document.createElement('div');
     row.className='mk-row'+(m.on===false?' off':'');
@@ -2423,6 +2517,13 @@ function syncMaskPanel(){
     }else if(m.type==='radial'){
       tools.innerHTML='<div class="note">從<b>中心往外拉</b>畫出圓圈。拖圈內移動，拖四周的白點改大小；想調圈外就勾「反轉範圍」。</div>';
       mkSlider(tools,'羽化',0,100,()=>m.feather==null?50:m.feather,(x,f)=>{ m.feather=x; maskChanged(f); },'',50);
+    }else if(m.type==='subject'){
+      const p=cur(), st=p.subjMatte ? 'AI 框好照片裡的人了（紅色＝會調到的地方）。'
+        : p._smErr ? 'AI 找人物失敗（'+((p._smErr&&p._smErr.message)||p._smErr)+'）。'
+        : 'AI 正在找照片裡的人…（第一次要下載 AI，約 49MB）';
+      tools.innerHTML='<div class="note">'+st+'要調背景、人不動，就勾「反轉範圍」。沒有人的照片會框主角。</div>';
+      if(p._smErr && !p.subjMatte){ const rb=document.createElement('button'); rb.className='btn btn-second btn-mini'; rb.textContent='重試';
+        rb.onclick=()=>{ ensureSubjectMatte(p); syncMaskPanel(); drawMaskOverlay(); }; tools.appendChild(rb); }
     }else{
       const er=document.createElement('div'); er.className='mk-seg';
       er.innerHTML='<button data-e="0">🖌 塗</button><button data-e="1">🧽 擦</button><button data-e="undo">↶ 上一筆</button><button data-e="clear">清除</button>';
@@ -2446,6 +2547,8 @@ document.querySelectorAll('#mkSeg button').forEach(b=>b.onclick=()=>{ maskSeg=b.
 $('mkInvert').onchange=()=>{ const m=curMask(); if(!m) return; m.invert=$('mkInvert').checked; maskChanged(false); };
 $('mkShow').onchange=()=>{ maskShow=$('mkShow').checked; drawMaskOverlay(); };
 $('mkDone').onclick=exitMaskMode;
+/* v8.8 人物的 AI 輪廓算好（或失敗）：重畫、面板的說明跟著換 */
+FL_HOOKS.subjectReady=p=>{ if(p!==cur()) return; queueRender(); if(maskSel>=0) syncMaskPanel(); syncMaskList(); };
 $('mkDel').onclick=()=>{ if(maskSel>=0) deleteMask(maskSel); };
 $('mkResetAdj').onclick=()=>{ const m=curMask(); if(!m) return; m.adj=defaultMaskAdj(); syncMaskPanel(); maskChanged(false); };
 /* 按住看原圖（編輯中照片被拿來畫範圍，所以改成按鈕） */
@@ -2476,7 +2579,7 @@ function drawMaskOverlay(sizePreview){
   if(maskShow && maskSeg==='area' && cv.width>0){
     /* 放大時照片是高解析度：紅色範圍照預覽大小算就夠（不然每動一下都要算幾百萬點） */
     const ar=Math.min(1,1300/Math.max(cv.width,cv.height)), aw=Math.max(2,Math.round(cv.width*ar)), ah=Math.max(2,Math.round(cv.height*ar));
-    const A=maskAlpha(m,aw,ah);
+    const A=maskAlpha(m,aw,ah,cur());
     if(_redKey!==A){
       const c=_redCanvas||document.createElement('canvas'); c.width=aw; c.height=ah;
       const id=new ImageData(aw,ah), d=id.data;
@@ -2510,7 +2613,8 @@ function drawMaskOverlay(sizePreview){
   }
   x.shadowBlur=0;
   const banner=maskCreating ? (maskCreating==='linear'?'用手指拉一條線（起點＝效果最強）':'從中心往外拉出圓圈')
-             : (m.type==='brush' && !m.strokes.length ? '用手指塗要調整的地方' : '');
+             : (m.type==='brush' && !m.strokes.length ? '用手指塗要調整的地方'
+             : m.type==='subject' && cur() && !cur().subjMatte ? (cur()._smErr ? 'AI 找人物失敗' : 'AI 找人物中…') : '');
   if(banner){
     x.font='13px "LXGW WenKai TC",sans-serif'; x.textAlign='center';
     const tw=Math.min(W-16,x.measureText(banner).width+24); x.fillStyle='rgba(40,30,20,.72)';
@@ -2943,7 +3047,137 @@ if(window.ResizeObserver) new ResizeObserver(()=>layoutStage()).observe(document
   load();
 })();
 
-autoLoadLuts();
+/* ════════════════════════════════════════
+   v8.8 自動保存＋上一步／下一步
+   - 每次停手（放開手指、轉盤慣性停了、0.45 秒沒再畫）就把這張照片的設定記一筆；每張照片各自一串，最多 60 步
+   - 同時把照片原檔＋每張的設定存進 IndexedDB（filmlab-session）；App 被系統關掉、重開，自動接回上次的照片和調整
+   - 存的是原檔（使用者自己的照片，只在這支手機的瀏覽器裡，不上傳）；全部移除＝清空
+════════════════════════════════════════ */
+const HIST_MAX=60;
+let _hT=0, _ptr=0, _pidSeq=0;
+const newPid=()=>'p'+Date.now().toString(36)+(_pidSeq++);
+function histInit(p){ if(p && !p._hist) p._hist={s:[JSON.stringify(p.settings)],i:0}; }
+function histCheck(p){
+  if(!p) return; histInit(p);
+  const h=p._hist, J=JSON.stringify(p.settings);
+  if(J===h.s[h.i]) return;
+  h.s.splice(h.i+1); h.s.push(J); if(h.s.length>HIST_MAX) h.s.shift(); h.i=h.s.length-1;
+  undoUI();
+}
+function undoUI(){
+  const p=cur(), h=p&&p._hist;
+  $('undoPill').classList.toggle('on',!!p);
+  $('undoBtn').disabled=!(h && h.i>0);
+  $('redoBtn').disabled=!(h && h.i<h.s.length-1);
+}
+function histSettle(){
+  if(interacting || _ptr>0){ histSchedule(); return; }
+  histCheck(cur()); sessSave();
+}
+function histSchedule(){ clearTimeout(_hT); _hT=setTimeout(histSettle,450); }
+function histGo(d){
+  const p=cur(); if(!p) return;
+  clearTimeout(_hT); histCheck(p);            /* 還沒記到的那一下先記起來 */
+  const h=p._hist, j=h.i+d; if(j<0 || j>=h.s.length) return;
+  h.i=j; p.settings=JSON.parse(h.s[j]);
+  selectPhoto(currentIdx);                     /* 面板、轉盤、裁切、遮罩、鏡頭全部照這份設定重載 */
+  updateStripBadges(); undoUI(); sessSave();
+}
+$('undoBtn').onclick=()=>histGo(-1);
+$('redoBtn').onclick=()=>histGo(1);
+addEventListener('pointerdown',()=>{ _ptr++; },true);
+['pointerup','pointercancel'].forEach(t=>addEventListener(t,()=>{ _ptr=0; histSchedule(); },true));
+const _renderNoHist=render;
+render=function(){ _renderNoHist(); histSchedule(); };
+const _selectPhotoNoHist=selectPhoto;
+selectPhoto=function(i){ _selectPhotoNoHist(i); histInit(cur()); undoUI(); sessSave(); };
+const _removePhotoNoHist=removePhoto;
+removePhoto=function(i){ _removePhotoNoHist(i); undoUI(); sessSave(); };
+/* 套用到勾選／全部：被改到的每張也記一筆（之後到那張可以按上一步退回） */
+['applyChecked','applyAll'].forEach(id=>{ const b=$(id), f=b.onclick; if(!f) return;
+  b.onclick=function(e){ photos.forEach(histInit); const r=f.call(this,e); photos.forEach(histCheck); sessSave(); return r; }; });
+
+/* ── 存到手機（IndexedDB） ── */
+let _sessDB=null, _sessT=0, _sessQ=Promise.resolve(), _sessReady=false;
+function sessDB(){
+  if(_sessDB) return _sessDB;
+  _sessDB=new Promise(res=>{
+    try{
+      const rq=indexedDB.open('filmlab-session',1);
+      rq.onupgradeneeded=()=>{ const db=rq.result; db.createObjectStore('blobs',{keyPath:'pid'}); db.createObjectStore('state'); };
+      rq.onsuccess=()=>res(rq.result); rq.onerror=()=>res(null); rq.onblocked=()=>res(null);
+    }catch(e){ res(null); }
+  });
+  return _sessDB;
+}
+const idbReq=r=>new Promise((res,rej)=>{ r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); });
+function sessSave(now){
+  if(!_sessReady) return;                      /* 還在接回上次的照片：先不要蓋掉 */
+  clearTimeout(_sessT);
+  _sessT=setTimeout(()=>{ _sessQ=_sessQ.then(sessWrite).catch(e=>console.warn('自動保存失敗',e)); },now?0:600);
+}
+async function sessWrite(){
+  const db=await sessDB(); if(!db) return;
+  for(const p of photos){
+    if(!p.pid) p.pid=newPid();
+    if(p._stored) continue;
+    const buf=await p.file.arrayBuffer();
+    await idbReq(db.transaction('blobs','readwrite').objectStore('blobs').put({pid:p.pid,buf,type:p.file.type,name:p.name}));
+    p._stored=true;
+  }
+  const state={v:1,order:photos.map(p=>p.pid),cur:cur()?cur().pid:null,ph:{}};
+  photos.forEach(p=>{ state.ph[p.pid]={seed:p.seed,name:p.name,st:JSON.stringify(p.settings)}; });
+  const tx=db.transaction(['blobs','state'],'readwrite');
+  tx.objectStore('state').put(state,'s');
+  const keys=await idbReq(tx.objectStore('blobs').getAllKeys());
+  keys.filter(k=>!state.order.includes(k)).forEach(k=>tx.objectStore('blobs').delete(k));
+}
+/* App 切到背景（iOS 可能就此把它關掉）：馬上存 */
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden'){ clearTimeout(_hT); histCheck(cur()); sessSave(true); } });
+addEventListener('pagehide',()=>{ histCheck(cur()); sessSave(true); });
+/* 加照片：存原檔 */
+const _addFilesNoSess=addFiles;
+addFiles=function(fl){ _addFilesNoSess(fl); setTimeout(()=>sessSave(),1500); };
+
+/* 照片上方淡入淡出的一行字 */
+let _toastT=0;
+function flToast(msg){ const t=$('flToast'); t.textContent=msg; t.classList.add('on'); clearTimeout(_toastT); _toastT=setTimeout(()=>t.classList.remove('on'),2800); }
+/* ── 開 App：接回上次的照片 ── */
+async function sessRestore(lutsReady){
+  try{
+    const db=await sessDB(); if(!db) return;
+    const state=await idbReq(db.transaction('state').objectStore('state').get('s'));
+    if(!state || !state.order || !state.order.length) return;
+    const recs=[];
+    for(const pid of state.order){
+      const b=await idbReq(db.transaction('blobs').objectStore('blobs').get(pid)), m=state.ph[pid];
+      if(b && m) recs.push({pid,b,m});
+    }
+    if(!recs.length) return;
+    await Promise.race([lutsReady, new Promise(r=>setTimeout(r,10000))]);   /* 用到 LUT 包的濾鏡要等 LUT 載入 */
+    const loaded=await Promise.all(recs.map(({pid,b,m})=>new Promise(res=>{
+      const f=new File([b.buf],b.name||m.name||'photo.jpg',{type:b.type||'image/jpeg'}), url=URL.createObjectURL(f), img=new Image();
+      img.onload=()=>{ let st; try{ st=JSON.parse(m.st); }catch(e){ st=makeSettings('none'); }
+        res({file:f,img,name:f.name,url,checked:false,seed:m.seed,settings:st,pid,_stored:true}); };
+      img.onerror=()=>{ URL.revokeObjectURL(url); res(null); };
+      img.src=url;
+    })));
+    const ok=loaded.filter(Boolean); if(!ok.length) return;
+    const had=photos.length;
+    photos.unshift(...ok);                     /* 開 App 後已經先加的照片排在後面 */
+    if(had && currentIdx>=0) currentIdx+=ok.length;
+    rebuildStrip();
+    const ci=Math.max(0,ok.findIndex(p=>p.pid===state.cur));
+    selectPhoto(had?currentIdx:ci);
+    flToast(ok.length>1?'已接回上次的 '+ok.length+' 張照片和調整':'已接回上次的照片和調整');
+  }catch(e){ console.warn('接回上次的照片失敗',e); }
+  finally{ _sessReady=true; sessSave(); }
+}
+try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{}); }catch(e){}
+
+if(typeof GLP!=='undefined') GLP.on=true;   /* v8.8 預覽整段在顯示晶片算（engine.js glPreview） */
+const _lutsP=autoLoadLuts();
+sessRestore(_lutsP);
 </script>
 <script>
 if('serviceWorker' in navigator && location.protocol.startsWith('http')){
