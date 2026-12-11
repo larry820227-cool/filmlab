@@ -1945,98 +1945,343 @@ function applyCodeToSettings(st,code){
   return st;
 }
 
-/* ═══ v8.8 AI 富士調色 ═══
-   jp  「日系富士」：網路上大家說的富士色（偏冷、低飽和、對比放柔、綠偏青、藍收斂、膚色乾淨、暗部微微抬起）
+/* ═══ AI 富士調色（v8.8 上線；v8.9 改成每張照片朝同一個目標調）═══
+   jp  「日系富士」：往擁有者給的 17 張日系人像的「共同樣子」靠（FUJI_REF_JP，_fujiApplyJP）
+       v8.8 第一版是「偏冷、低飽和、亮部壓、暗部抬」→ 擁有者：「一點都不日系」（整張灰、霧、悶）
+       之後試過只照其中一張（紅毛衣）＋每段色相各自調 → 公開照片「有一些可以有一些不行」、普通隨手拍「還是不行」
    sooc「富士直出」：CLASSIC CHROME 重算（opts.rr）＋X-T30 II 配方（色彩 +3、色彩效果強、藍色色彩效果強、顆粒弱、白平衡偏移 R+2 B+2）
-   AI 先看照片修基礎，再套色調：
-   - 曝光：有臉 → 臉中間的皮膚亮度（亮的那 30%）落在正常範圍就不動；沒臉 → 整張的平均亮度。差一點點不動，要動只修六成，不能讓亮處爆掉
-   - 白平衡：照片裡接近灰白的地方 → 拉回中性（留一點暖），只修一半
-   - 亮處有一片爆白 → 亮部往回拉；最暗的地方全黑 → 陰影抬一點
-   色調本身（曲線、混色、色彩效果）用的都是調色分頁裡看得到的參數，套完可以自己再調 */
+   v8.8 只在「明顯不對」時修曝光／白平衡，色調是同一組固定數字 → 實際上每張都差不多沒調（6 張照片曝光全部 0）
+   v8.9 富士直出：一組「目標樣子」（臉或整張的亮度、黑／白的落點、鮮豔程度、灰白處的色偏、膚色鮮豔度）。
+   AI 把色調套在這張照片的縮小版（約 4 萬點）上試算、量結果離目標多遠，一個一個量調（割線法，每個最多試 3 次）：
+     白平衡（色溫 → 色調）→ 亮度 → 黑 → 白 → 亮度 → 鮮豔度 → 膚色，亮度／黑白再對幾輪到不用動為止
+   - 亮度：有臉看臉（主角），沒臉看整張中間亮度；只往目標走六～七成五（保留照片本身的氣氛）
+   - 黑、白：只在超出範圍時往回拉（灰平的照片加深、太硬的放柔）；臉本身就是最亮的（暗處打光人像）不把白拉高
+   - 偏色：照片裡最不鮮豔的 15% 當灰白；那群本身就很鮮豔（粉紅背景、夕陽，可能根本沒有灰白）→ 少修
+   - 轉盤到底（曝光、色溫、色調 ±50；白色、黑色 ±100）還不夠 → 用曲線補（中間抬高、黑點／白點、紅綠藍曲線）
+   試算約 5～30 次，桌機 0.05～0.3 秒。用的都是調色分頁裡看得到的參數，套完可以自己再調 */
 const FUJI_LOOKS=[
-  {id:'jp',   name:'日系富士', desc:'AI・淡雅冷調'},
+  {id:'jp',   name:'日系富士', desc:'AI・明亮清透'},
   {id:'sooc', name:'富士直出', desc:'AI・CLASSIC CHROME'},
 ];
+/* 富士直出的目標（OKLab）。中間亮度、色偏、鮮豔度、膚色：往目標走幾成（k）；黑、白的落點：只在超出範圍時拉回範圍內
+   從擁有者看過說可以的那批結果量出來再調的（日系富士的標準在下面 FUJI_REF_JP） */
+const FUJI_TARGET={
+  sooc:{mid:0.60, skinL:0.73, black:[0.06,0.16], white:[0.86,0.98], chroma:0.036, a:0.000, b:0.003, skinC:0.066,
+        k:{mid:0.65, chroma:0.4, cast:0.85, skin:0.4}, sat:[-15,20]},
+};
+/* 日系富士的標準：擁有者給的 17 張日系人像，每張取約 4 萬點量、取中位數（u06、u08 不像日系，沒算）
+   q：亮度分布（P 那幾個百分位，OKLab L）；C：平均彩度
+   跟普通照片比：亮很多（中間 0.73，隨手拍約 0.50）、黑是霧的（最暗 2% 在 0.28，不是死黑）、顏色淡（彩度約七成）
+   色調：暗（L<0.45）／中／亮部「彩度<0.05 的點」平均 a,b＝暗 (−0.0066, +0.0089)、中 (−0.0105, +0.018)、亮 (+0.0023, +0.0034)，
+   但「最灰的 15%」（真的灰白）幾乎是中性：暗 (−0.0037, +0.0013)、中 (−0.0025, +0.003)、亮 (0.0003, −0.0006)
+   → 那層黃綠是米色、膚色、草木這些淡顏色帶出來的，不是灰被染色。照片自己的偏色交給白平衡（修到中性），
+   再固定加一層底片色調 tint（OKLab a,b）→ 每張都一樣、不會被照片內容帶跑：中間調那層黃綠（擁有者看過說先試試的樣子）；
+   暗部只照灰白處量到的帶一點綠（加黃的話暗的樹林會變咖啡色）；亮部灰白處本來就中性，不加
+   （第二版以為是「暗部偏藍、亮部偏暖」，量了才知道不是；第三版每張照片各自往「彩度<0.05 的點」對 → 粉紅背景被當偏色修掉、
+   雪山下面的樹被推成咖啡色）
+   k：亮度分布往標準走幾成（保留照片自己的樣子）；kC：彩度走幾成；kMax：亮度一次最多動多少 */
+const FUJI_REF_JP={P:[0.02,0.10,0.25,0.50,0.75,0.90,0.98], q:[0.277,0.393,0.545,0.727,0.84,0.937,0.955], C:0.0277,
+  tint:{sh:[-0.0026,0.0009], md:[-0.006,0.0115], hi:[0,0]},
+  k:0.7, kC:0.6, kMax:0.25};
 function fujiLutId(film){ const l=LUTS.find(l=>l.id.startsWith('lut_FLog2C_to_'+film+'_')); return l?l.id:null; }
 function _fujiSkin(r,g,b){
   const cb=128-0.168736*r-0.331264*g+0.5*b, cr=128+0.5*r-0.418688*g-0.081312*b;
   return cb>=77&&cb<=127&&cr>=137&&cr<=170&&r>g&&r>60;
 }
-/* img：裁切後的預覽原圖（ImageData）；faces：同一張圖上的臉 [{x0,y0,x1,y1}]（0～1） */
+/* 看照片：取樣成小圖（約 4 萬點）、記下臉上膚色的點、灰白的點、爆白比例
+   img：裁切後的預覽原圖（ImageData）；faces：同一張圖上的臉 [{x0,y0,x1,y1}]（0～1） */
 function fujiAnalyze(img,faces){
   const W=img.width, H=img.height, D=img.data;
+  const step=Math.max(1,Math.sqrt(W*H/40000)), sw=Math.max(1,Math.floor(W/step)), sh=Math.max(1,Math.floor(H/step));
+  const small=new ImageData(sw,sh), S=small.data;
   const fb=(faces||[]).map(f=>{ const w=f.x1-f.x0, h=f.y1-f.y0;   /* 臉中間（去掉頭髮、背景、下巴外） */
-    return [(f.x0+w*0.2)*W,(f.x1-w*0.2)*W,(f.y0+h*0.25)*H,(f.y1-h*0.1)*H]; });
-  const step=Math.max(1,Math.round(Math.sqrt(W*H/120000)));
-  const Ys=[], skin=[]; let nr=0,ng=0,nb=0,nn=0, clip=0, tot=0, lsum=0;
-  for(let y=0;y<H;y+=step) for(let x=0;x<W;x+=step){
-    const i=(y*W+x)*4, r=D[i], g=D[i+1], b=D[i+2];
-    const lr=SRGB2LIN[r], lg=SRGB2LIN[g], lb=SRGB2LIN[b], Y=0.2126*lr+0.7152*lg+0.0722*lb;
-    tot++; Ys.push(Y); lsum+=Math.log(Y+1e-4);
-    const mx=Math.max(r,g,b), mn=Math.min(r,g,b);
-    if(mx>=250) clip++;
-    if(fb.length && _fujiSkin(r,g,b) && fb.some(q=>x>=q[0]&&x<=q[1]&&y>=q[2]&&y<=q[3])) skin.push(Y);
-    if(mx>40 && mx<245 && (mx-mn)/mx<0.28){ nr+=lr; ng+=lg; nb+=lb; nn++; }
+    return [(f.x0+w*0.2)*sw,(f.x1-w*0.2)*sw,(f.y0+h*0.25)*sh,(f.y1-h*0.1)*sh]; });
+  const fc=(faces||[]).map(f=>{ const w=f.x1-f.x0, h=f.y1-f.y0;   /* 臉正中間（顏色偏很多、膚色判斷不到時用） */
+    return [(f.x0+w*0.32)*sw,(f.x1-w*0.32)*sw,(f.y0+h*0.4)*sh,(f.y1-h*0.25)*sh]; });
+  const n=sw*sh, skin=[], core=[], hist=new Uint32Array(256), Cn=new Float32Array(n), Ln=new Float32Array(n);
+  for(let y=0;y<sh;y++) for(let x=0;x<sw;x++){
+    const si=y*sw+x, i=(Math.min(H-1,Math.floor((y+0.5)*step))*W+Math.min(W-1,Math.floor((x+0.5)*step)))*4;
+    const r=D[i], g=D[i+1], b=D[i+2]; S[si*4]=r; S[si*4+1]=g; S[si*4+2]=b; S[si*4+3]=255;
+    hist[Math.max(r,g,b)]++;
+    const inF=q=>x>=q[0]&&x<=q[1]&&y>=q[2]&&y<=q[3];
+    if(fb.length && _fujiSkin(r,g,b) && fb.some(inF)) skin.push(si);
+    if(fc.some(inF)) core.push(si);
+    const lab=rgb2oklab(r/255,g/255,b/255); Ln[si]=lab[0]; Cn[si]=Math.hypot(lab[1],lab[2]);
   }
-  const pct=(a,q)=>{ const s=Float32Array.from(a).sort(); return s[Math.min(s.length-1,Math.floor(q*s.length))]; };
-  const band=(v,lo,hi)=>v<lo?lo/v:v>hi?hi/v:1;
-  const geo=Math.exp(lsum/tot), out={base:'整張', faces:fb.length};
-  let ratio;
-  if(skin.length>=24){ const sk=pct(skin,0.7); ratio=band(sk,0.20,0.48); out.base='皮膚'; out.skin=+sk.toFixed(3); }
-  else ratio=band(geo,0.10,0.24);
-  let ev=Math.log2(ratio);
-  ev=Math.abs(ev)<0.2?0:ev*0.6;
-  const p99=pct(Ys,0.99);
-  if(ev>0) ev=Math.min(ev,Math.max(0,Math.log2(0.85/Math.max(1e-4,p99))));
-  out.ev=+ev.toFixed(3); out.geo=+geo.toFixed(3);
-  /* 白平衡：要乘上去的比例（線性光），只修一半 */
-  out.qT=1; out.qG=1;
-  if(nn>tot*0.03){
-    const rb=nr/nb, gm=ng/((nr+nb)/2);
-    out.qT=Math.sqrt(1.05/rb); out.qG=Math.sqrt(1/gm); out.rb=+rb.toFixed(3); out.gm=+gm.toFixed(3);
-  }
-  const cf=clip/tot, p03=pct(Ys,0.03);
-  out.hi=cf>0.01?-Math.round(Math.min(45,10+cf*400)):0;
-  out.sh=p03<0.004?12:0;
-  out.clip=+cf.toFixed(3);
-  return out;
+  /* 灰白的地方：亮度中間的點裡最不鮮豔的 15%（整張偏色時也找得到，例如黃燈下的白牆） */
+  const mid=[]; for(let i=0;i<n;i++) if(Ln[i]>0.25&&Ln[i]<0.95) mid.push(i);
+  mid.sort((a,b)=>Cn[a]-Cn[b]);
+  const neu=mid.slice(0,Math.floor(mid.length*0.15)).filter(i=>Cn[i]<0.09);
+  const neuC=neu.length?Cn[neu[neu.length>>1]]:1;   /* 灰白那群的鮮豔度（中位數）：越大越可能根本沒有灰白的東西 */
+  let clip=0; for(let v=250;v<256;v++) clip+=hist[v];
+  const sk=skin.length>=24?skin:core.length>=24?core:null;
+  return {small, hist, skin:sk?Int32Array.from(sk):null, neu:neu.length>n*0.02?Int32Array.from(neu):null,
+          neuC:+neuC.toFixed(4), clip:+(clip/n).toFixed(3), faces:fb.length};
 }
-/* 比例 → 色溫／色調滑桿（跟 lutPixelPass／buildLUTs 的公式反過來）。enc：濾鏡是在 sRGB 數值上乘（內建濾鏡），要先換算 */
-function _fujiWB(an,enc){
-  const p=enc?1/2.2:1, q=Math.pow(an.qT,p), qg=Math.pow(an.qG,p);
-  const t=280*(q-1)/(q+1), n=(1-qg)/(1/400+qg/800);
-  return [Math.max(-25,Math.min(25,Math.round(t))), Math.max(-10,Math.min(10,Math.round(n)))];
+/* 量一張（試算後的）小圖：中間亮度、黑白落點、平均彩度、灰白處色偏、膚色 */
+function _fujiStats(img,an){
+  const d=img.data, n=img.width*img.height, L=new Float32Array(n), A=new Float32Array(n), B=new Float32Array(n);
+  let cs=0;
+  for(let i=0;i<n;i++){ const o=rgb2oklab(d[i*4]/255,d[i*4+1]/255,d[i*4+2]/255); L[i]=o[0]; A[i]=o[1]; B[i]=o[2]; cs+=Math.hypot(o[1],o[2]); }
+  const q=(arr,p)=>arr[Math.min(arr.length-1,Math.floor(p*arr.length))];
+  const Ls=L.slice().sort();
+  const s={mid:q(Ls,0.5), black:q(Ls,0.02), white:q(Ls,0.98), chroma:cs/n};
+  if(an.neu){ let a=0,b=0; for(const i of an.neu){ a+=A[i]; b+=B[i]; } s.a=a/an.neu.length; s.b=b/an.neu.length; }
+  if(an._ref) s.q=an._ref.map(p=>q(Ls,p));   /* 日系：亮度分布 */
+  if(an.skin){
+    const k=an.skin.length, sl=new Float32Array(k), sc=new Float32Array(k); let a=0,b=0;
+    an.skin.forEach((i,j)=>{ sl[j]=L[i]; sc[j]=Math.hypot(A[i],B[i]); a+=A[i]; b+=B[i]; });
+    sl.sort(); sc.sort();
+    s.skinL=q(sl,0.6); s.skinC=q(sc,0.5); s.skinH=(Math.atan2(b,a)*180/Math.PI+360)%360;
+  }
+  return s;
+}
+function _fujiRender(an,st){
+  const s=an.small, img=new ImageData(new Uint8ClampedArray(s.data),s.width,s.height);
+  const f=findFilm(st.filmId)||ORIGINAL_FILM;
+  if(f.type==='lut') lutPixelPass(img,st.opts,f); else presetPixelPass(img,f,st.opts);
+  gradePixelPass(img,st.grade,filmRange(st));
+  return img;
+}
+/* 色調本身（還沒依照片調之前） */
+function _fujiBase(look){
+  if(look==='sooc'){
+    const id=fujiLutId('CLASSIC_CHROME'); if(!id) return null;
+    const n=makeSettings(id);
+    Object.assign(n.opts,{strength:100, exp:0, contrast:0, fade:0, temp:0, tint:3, sat:12, grain:22, vig:0, rr:1});
+    Object.assign(n.grade,{cce:100, fxb:100});
+    return n;
+  }
+  const n=makeSettings('none');   /* 日系：原圖底＋底片顆粒，其他全部 _fujiApplyJP 看照片決定 */
+  Object.assign(n.opts,{grain:16});
+  return n;
 }
 /* 把 AI 色調套到 st（就地修改；裁切、邊框、遮罩、鏡頭都不動）。富士直出要 LUT 包，沒有回 false */
 function fujiApply(st,look,an){
-  const old=st;
-  if(look==='sooc'){
-    const id=fujiLutId('CLASSIC_CHROME'); if(!id) return false;
-    const n=makeSettings(id), [t,k]=_fujiWB(an,false), g=n.grade;
-    Object.assign(n.opts,{strength:100, exp:Math.max(-50,Math.min(50,Math.round(100*an.ev))), contrast:0, fade:0,
-      temp:t, tint:k+3, sat:12, grain:22, vig:0, rr:1});
-    Object.assign(g,{hi:an.hi, sh:an.sh, cce:100, fxb:100});
-    Object.assign(old,{filmId:n.filmId, opts:n.opts, grade:g, ai:'sooc'});
-  }else{
-    const n=makeSettings('none'), [t,k]=_fujiWB(an,true), g=n.grade;
-    Object.assign(n.opts,{exp:Math.max(-40,Math.min(40,Math.round(100*an.ev/2.2))), contrast:-6, fade:10,
-      temp:t-9, tint:k+3, sat:-20});
-    Object.assign(g,{hi:Math.min(-30,an.hi), sh:Math.max(12,an.sh)});
-    Object.assign(g.hsl,{red:[8,-15,0], orange:[12,-8,4], yellow:[-5,-25,5], green:[45,-30,0],
-      aqua:[0,-15,5], blue:[-15,-40,-8], purple:[0,-30,0], magenta:[10,-25,0]});
-    g.cg.sh=[190,15,0];
-    Object.assign(old,{filmId:'none', opts:n.opts, grade:g, ai:'jp'});
-  }
+  if(look==='jp') return _fujiApplyJP(st,an);
+  const n=_fujiBase(look); if(!n) return false;
+  const T=FUJI_TARGET[look], K=T.k, g=n.grade, o=n.opts;
+  const cl=(x,a,b)=>Math.max(a,Math.min(b,x)), R=Math.round;
+  const expMax=50;
+  /* AI 調的 7 個量。轉盤只到 ±50（曝光、色溫、色調）、±100（白色、黑色），超過的部分改用曲線（曲線分頁看得到）：
+     亮度＝曝光 → 再亮／暗就把曲線中間抬高／壓低；黑色 −100 以下＝曲線黑點往右（色階）；白色 +100 以上＝曲線白點往左；
+     色溫、色調超過 ±50 → 紅／綠／藍曲線中間 */
+  const v={bright:0, black:0, white:0, sat:o.sat, temp:o.temp, tint:o.tint, skin:0};
+  const sync=()=>{
+    const e=v.bright>=0?Math.min(v.bright,expMax):Math.max(v.bright,-50);
+    o.exp=R(e); const lift=R(cl((v.bright-e)*0.5,-45,45));
+    g.bl=R(cl(v.black,-100,80)); const lo=R(Math.max(0,-v.black-100)*0.9);
+    g.wh=R(cl(v.white,-100,100)); const hi=R(255-Math.max(0,v.white-100)*0.6);
+    const mx=R((lo+hi)/2);
+    g.curve.rgb=(lo||lift||hi<255)?(lift?[[lo,0],[mx,cl(128+lift,4,251)],[hi,255]]:[[lo,0],[hi,255]]):[[0,0],[255,255]];
+    o.sat=R(v.sat);
+    o.temp=R(cl(v.temp,-50,50)); o.tint=R(cl(v.tint,-50,50));
+    const et=v.temp-o.temp, ei=v.tint-o.tint;
+    const ch=d=>Math.abs(d)>=1?[[0,0],[128,R(128+d)],[255,255]]:[[0,0],[255,255]];
+    g.curve.r=ch(et*0.3); g.curve.g=ch(-ei*0.35); g.curve.b=ch(-et*0.3);
+    g.hsl.orange[1]=R(v.skin); g.hsl.red[1]=R(v.skin*0.5);
+  };
+  /* [量, 下限, 上限, 第一步, 對應的量測, 夠接近]（每個量調大，對應的量測都會變大） */
+  const P={
+    temp:  [-110, 110, 15, 'b', 0.0015],
+    tint:  [-80, 80, 12, 'a', 0.0015],
+    bright:[-120, 140, 20, an.skin?'skinL':'mid', 0.006],
+    black: [-200, 80, 50, 'black', 0.006],
+    white: [-100, 200, 50, 'white', 0.006],
+    sat:   [T.sat[0], T.sat[1], 10, 'chroma', 0],
+    skin:  [-30, 20, 15, 'skinC', 0.003],
+  };
+  Object.keys(P).forEach(k=>v[k]=cl(v[k],P[k][0],P[k][1]));
+  const fast=GRADE_FAST; GRADE_FAST=true;   /* 試算用粗一點的 LUT（17³），快很多 */
+  let evals=0; const t0=performance.now();
+  const stat=()=>{ evals++; sync(); return _fujiStats(_fujiRender(an,n),an); };
+  let s0, s;
+  try{
+    s=s0=stat();
+    const tgt={};
+    const tv=(key,t,k)=>{ if(s0[key]!==undefined) tgt[key]=s0[key]+k*(t-s0[key]); };
+    if(an.skin) tv('skinL',T.skinL,K.mid); else tv('mid',T.mid,K.mid);
+    /* 鮮豔程度用比例走：很鮮豔的多降、本來就淡的少降 */
+    if(s0.chroma>1e-4) tgt.chroma=Math.exp(Math.log(s0.chroma)+K.chroma*(Math.log(T.chroma)-Math.log(s0.chroma)));
+    /* 偏色：照片裡找得到真的灰白（那群很不鮮豔）才大力修；找不到（粉紅背景棚拍、夕陽）就少修，
+       綠↔洋紅那個方向再更保守（燈光偏色多半是黃↔藍） */
+    const conf=cl((0.06-(an.neuC??0))/0.035,0.55,1);
+    tv('a',T.a,K.cast*conf*conf); tv('b',T.b,K.cast*conf);
+    if(an.skin) tv('skinC',T.skinC,K.skin);
+    const sens={};
+    /* 一次只調一個量：試一步 → 割線法逼近（夾住目標就在兩邊之間找），最多試 3 次 */
+    const solve=(k,t)=>{
+      const [lo,hi,step,m,tol0]=P[k]; if(t===undefined || s[m]===undefined) return;
+      const tol=tol0||t*0.03;
+      let va=v[k], ma=s[m], best=[Math.abs(ma-t),va,s];
+      if(best[0]<=tol) return;
+      let vb=sens[k]?va+(t-ma)/sens[k]:va+(t>ma?step:-step);
+      let lo_=lo, hi_=hi;
+      for(let i=0;i<3;i++){
+        vb=cl(vb,lo_,hi_); if(Math.abs(vb-va)<0.5) break;
+        v[k]=vb; const sb=stat(), mb=sb[m], e=Math.abs(mb-t);
+        if(e<best[0]) best=[e,vb,sb];
+        if(e<=tol) break;
+        const d=(mb-ma)/(vb-va);
+        if(d>1e-7) sens[k]=d;
+        /* 縮小範圍：量測比目標小 → 答案在右邊 */
+        if(mb<t) lo_=Math.max(lo_,vb); else hi_=Math.min(hi_,vb);
+        if(!sens[k]){ vb=mb<t?vb+step:vb-step; continue; }   /* 還沒看出影響 → 繼續往同方向走 */
+        va=vb; ma=mb; vb=va+(t-ma)/sens[k];
+        if(vb<=lo_||vb>=hi_) vb=(lo_+hi_)/2;   /* 割線跳出範圍 → 取中間 */
+      }
+      v[k]=best[1]; s=best[2];
+    };
+    const band=(r,cur)=>cur<r[0]?cur+0.75*(r[0]-cur):cur>r[1]?cur+0.75*(r[1]-cur):undefined;   /* 也只走七成五 */
+    /* 臉（主角）本身就是整張最亮的（暗處打光的人像）→ 不把白色往上拉，不然臉跟著變亮、跟亮度互相拉扯 */
+    /* 大片爆白（>3%）不把白往下壓：壓了也救不回細節，只會變成一片灰 */
+    const keyM=P.bright[3], wHi=an.clip>0.03?1:T.white[1], wLo=s0.white>s0[keyM]+0.05?[T.white[0],wHi]:[0,wHi];
+    /* 先白平衡，再亮度 → 黑 → 白（黑白只在超出範圍時拉回），再鮮豔度、膚色；最後亮度、黑白再對一次 */
+    if(an.neu){ solve('temp',tgt.b); solve('tint',tgt.a); }
+    for(let pass=0;pass<4;pass++){
+      const v0=JSON.stringify(v);
+      solve('bright',tgt[P.bright[3]]);
+      solve('black',band(T.black,s.black));
+      solve('white',band(wLo,s.white));
+      solve('bright',tgt[P.bright[3]]);   /* 黑白動完臉（主角）的亮度可能跑掉 → 以亮度為準 */
+      if(!pass){ solve('sat',tgt.chroma); if(an.skin) solve('skin',tgt.skinC); }
+      if(pass && JSON.stringify(v)===v0) break;   /* 都不用再動了 */
+    }
+    if(an.neu && (Math.abs(s.a-tgt.a)>0.003||Math.abs(s.b-tgt.b)>0.003)){ solve('temp',tgt.b); solve('tint',tgt.a); }
+    sync();
+  }finally{ GRADE_FAST=fast; }
+  an.evals=evals; an.solveMs=Math.round(performance.now()-t0);
+  /* 大片爆白：亮部（局部）往回拉 */
+  if(an.clip>0.01) g.hi=Math.min(g.hi,-R(Math.min(45,10+an.clip*400)));
+  an.before=s0; an.after=s; an.look=look;
+  const b=_fujiBase(look);
+  an.set={bright:R(v.bright), black:R(v.black), white:R(v.white), sat:o.sat-b.opts.sat, temp:R(v.temp-b.opts.temp), tint:R(v.tint-b.opts.tint), skin:R(v.skin), hi:g.hi};
+  Object.assign(st,{filmId:n.filmId, opts:o, grade:g, ai:look});
   return true;
 }
-/* 給使用者看的一句話：AI 改了什麼 */
+/* 日系富士：每張照片往 FUJI_REF_JP（擁有者那 17 張的共同樣子）走七成。照片差多少就調多少 → 每張調法都不一樣
+   ① 白平衡：跟直出同一套（灰白的點往中性修，找不到真的灰白就少修），轉盤不夠用紅／綠／藍曲線
+   ② 亮暗：量這張的亮度分布（2～98%），每個點往標準走七成（一次最多 0.25）。用一條平滑的曲線去貼
+      （黑點 b、白點 w、中間調 γ、對比 c 四個量，L→b+(w−b)·S(L^γ,c)，格子搜尋＋最小平方），換成 RGB 曲線的 10 個點
+      （曲線分頁看得到、可以再拉）。不直接逐點對：顏色鮮豔的照片逐點對會拉出很陡的折線（色階斷層）。試算再修 2 次
+   ③ 濃淡：平均彩度往標準走六成（kC，最多淡到約七成五；本來就比標準淡的不補）。先用負的自然飽和度（淡的顏色降多、很鮮豔的重點色和膚色降少，
+      紅毛衣那種重點色才不會被洗掉），不夠再降飽和度
+   ④ 色調：固定的底片色調（FUJI_REF_JP.tint）→ 分級三個區域的色相＋強度
+   ⑤ 亮暗再對一次（③④會讓亮度跑一點） */
+let _cgHueTab=null;
+function _cgFromVec(v){   /* OKLab 的 (a,b) 位移 → 分級 [色相, 強度, 0]（強度 100＝0.05） */
+  if(!_cgHueTab){ _cgHueTab=[]; for(let h=0;h<360;h++){ const [,a,b]=rgb2oklab(..._hsv2rgb(h)); _cgHueTab.push(Math.atan2(b,a)); } }
+  const len=Math.hypot(v[0],v[1]); if(len<1e-5) return [0,0,0];
+  const t=Math.atan2(v[1],v[0]); let best=0, bd=9;
+  for(let h=0;h<360;h++){ const d=Math.abs(Math.atan2(Math.sin(_cgHueTab[h]-t),Math.cos(_cgHueTab[h]-t))); if(d<bd){ bd=d; best=h; } }
+  return [best, Math.min(100,Math.round(len/0.05*100)), 0];
+}
+function _fujiApplyJP(st,an){
+  const RF=FUJI_REF_JP, R=Math.round, cl=(x,a,b)=>Math.max(a,Math.min(b,x));
+  const n=_fujiBase('jp'), g=n.grade, o=n.opts;
+  const L2v=L=>{ const Y=Math.max(0,L)**3; return 255*(Y<=0.0031308?12.92*Y:1.055*Math.pow(Y,1/2.4)-0.055); };
+  let evals=0; const t0=performance.now();
+  const stat=()=>{ evals++; return _fujiStats(_fujiRender(an,n),an); };
+  let s0, s;
+  /* 一個量的割線法（量測隨 x 單調），最多試 4 次，留最接近的 */
+  const solve1=(x0,set,meas,t,lo,hi,step,tol)=>{
+    let xa=x0, ma=meas(s); if(ma===undefined||Math.abs(ma-t)<=tol) return x0;
+    let best=[Math.abs(ma-t),xa,s], xb=xa+(t>ma?step:-step);
+    for(let i=0;i<4;i++){
+      xb=cl(xb,lo,hi); if(Math.abs(xb-xa)<0.5) break;
+      set(xb); const sb=stat(), mb=meas(sb), e=Math.abs(mb-t);
+      if(e<best[0]) best=[e,xb,sb]; if(e<=tol) break;
+      const d=(mb-ma)/(xb-xa);
+      xa=xb; ma=mb; xb=Math.abs(d)>1e-9?xa+(t-ma)/d:xa+(t>ma?step:-step);
+    }
+    set(best[1]); s=best[2]; return best[1];
+  };
+  const wb={temp:0,tint:0};
+  const setWB=()=>{
+    o.temp=R(cl(wb.temp,-50,50)); o.tint=R(cl(wb.tint,-50,50));
+    const et=wb.temp-o.temp, ei=wb.tint-o.tint, ch=d=>Math.abs(d)>=1?[[0,0],[128,R(128+d)],[255,255]]:[[0,0],[255,255]];
+    g.curve.r=ch(et*0.3); g.curve.g=ch(-ei*0.35); g.curve.b=ch(-et*0.3);
+  };
+  const fast=GRADE_FAST; GRADE_FAST=true; an._ref=RF.P;
+  let tL=null;
+  const fitTone=t=>{   /* 回傳最貼近 t 的 {b,w,ga,c} */
+    const x=s0q, wt=[1,1,1,2,1,1,1]; let best=null;
+    for(let ga=0.35;ga<=1.8001;ga+=0.05) for(let c=-0.8;c<=0.8001;c+=0.1){
+      const u=x.map(v=>{ const y=Math.pow(Math.max(0,v),ga); return y+c*y*(1-y)*(2*y-1); });
+      let A=0,B=0,C=0,D=0,E=0;   /* 最小平方：t ≈ b(1−u)+w·u */
+      u.forEach((ui,i)=>{ const p=1-ui, w=wt[i]; A+=w*p*p; B+=w*p*ui; C+=w*ui*ui; D+=w*p*t[i]; E+=w*ui*t[i]; });
+      const det=A*C-B*B; if(Math.abs(det)<1e-12) continue;
+      const b=cl((D*C-B*E)/det,0,0.4), w_=cl((A*E-B*D)/det,0.88,1);
+      let err=0; u.forEach((ui,i)=>{ const e=b+(w_-b)*ui-t[i]; err+=wt[i]*e*e; });
+      if(!best||err<best.err) best={b,w:w_,ga,c,err};
+    }
+    return best;
+  };
+  const tone=f=>{   /* 套到 RGB 曲線：灰色的 OKLab L＝∛Y，照 f 換算 */
+    const X=[0,24,48,80,112,144,176,208,232,255];
+    let prev=-1; g.curve.rgb=X.map(x=>{ const c=x/255, Y=c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4), Li=Math.cbrt(Y);
+      const y=Math.pow(Li,f.ga), u=y+f.c*y*(1-y)*(2*y-1); let o=R(cl(L2v(f.b+(f.w-f.b)*u),0,255)); o=Math.max(o,prev); prev=o; return [x,o]; });
+  };
+  let s0q=null, fit=null;
+  try{
+    s=s0=stat();
+    /* ① 白平衡 */
+    if(an.neu){
+      const conf=cl((0.06-(an.neuC??0))/0.035,0.55,1);
+      const tb=s0.b+0.85*conf*(0-s0.b), ta=s0.a+0.85*conf*conf*(0.002-s0.a);
+      wb.temp=solve1(0,x=>{wb.temp=x;setWB();},m=>m.b,tb,-110,110,15,0.0015);
+      wb.tint=solve1(0,x=>{wb.tint=x;setWB();},m=>m.a,ta,-80,80,12,0.0015);
+    }
+    /* ② 亮暗 */
+    s0q=s.q.slice(); const cW=s.chroma;   /* 濃淡以調亮之前為準（暗部抬亮時 RGB 曲線會把藏在暗處的偏色放大） */
+    tL=s0q.map((x,i)=>x+cl(RF.k*(RF.q[i]-x),-RF.kMax,RF.kMax));
+    for(let i=1;i<tL.length;i++) tL[i]=Math.max(tL[i],tL[i-1]+0.005);
+    let tA=tL.slice(); fit=fitTone(tA); tone(fit); s=stat();
+    const toneFix=()=>{   /* 量出來跟目標差（鮮豔的顏色曲線推不太動）→ 目標補差距再貼一次 */
+      const e=tL.map((t,i)=>t-s.q[i]); if(Math.max(...e.map(Math.abs))<0.012) return false;
+      tA=tA.map((t,i)=>t+cl(e[i],-0.06,0.06)); fit=fitTone(tA); tone(fit); s=stat(); return true; };
+    for(let it=0;it<2;it++) if(!toneFix()) break;
+    /* ③ 濃淡 */
+    if(cW>1e-4){
+      const tC=cW*Math.pow(cl(RF.C/cW,0.6,1),RF.kC);   /* 本來就比標準淡的不補（日系就是淡，雪景、陰天補了反而髒） */
+      if(tC<s.chroma*0.99){
+        g.vib=R(solve1(0,x=>{g.vib=R(x);},m=>m.chroma,tC,-80,0,30,tC*0.03));
+        if(s.chroma>tC*1.03) o.sat=R(solve1(0,x=>{o.sat=R(x);},m=>m.chroma,tC,-30,0,10,tC*0.03));
+      }
+    }
+    /* ④ 色調 */
+    g.cg.sh=_cgFromVec(RF.tint.sh); g.cg.mid=_cgFromVec(RF.tint.md); g.cg.hi=_cgFromVec(RF.tint.hi);
+    s=stat();
+    /* ⑤ 亮暗再對一次 */
+    toneFix();
+  }finally{ GRADE_FAST=fast; delete an._ref; }
+  an.evals=evals; an.solveMs=Math.round(performance.now()-t0);
+  an.before=s0; an.after=s; an.look='jp';
+  const d=(k,i)=>R(((s[k]?.[i]??0)-(s0[k]?.[i]??0))*100);
+  an.set={bright:d('q',3), black:d('q',0), white:d('q',6), sat:R((s.chroma/Math.max(1e-4,s0.chroma)-1)*100),
+          temp:R(wb.temp), tint:R(wb.tint), vib:g.vib, hi:g.hi, cg:[g.cg.sh,g.cg.mid,g.cg.hi].map(c=>c.slice(0,2))};
+  Object.assign(st,{filmId:n.filmId, opts:o, grade:g, ai:'jp'});
+  return true;
+}
+/* 給使用者看的一句話：AI 依這張照片調了什麼 */
 function fujiNote(an){
+  const S=an.set; if(!S) return 'AI 調色完成';
   const a=[];
-  if(an.ev) a.push('曝光 '+(an.ev>0?'+':'')+an.ev.toFixed(1));
-  if(Math.abs(Math.log(an.qT))>0.02 || Math.abs(Math.log(an.qG))>0.02) a.push('白平衡');
-  if(an.hi) a.push('救回亮部');
-  if(an.sh) a.push('暗部');
-  return a.length?'AI 修了'+a.join('、'):'AI：曝光、白平衡都剛好，沒動';
+  if(Math.abs(S.bright)>=8) a.push(S.bright>0?'調亮':'調暗');
+  if(S.black<=-15||S.white>=15) a.push('加深黑白');
+  else if(S.black>=15||S.white<=-15) a.push('收亮暗');
+  if(Math.abs(S.sat)>=5) a.push(S.sat<0?'降鮮豔':'補鮮豔');
+  if(Math.abs(S.temp)>=6||Math.abs(S.tint)>=5) a.push(Math.abs(S.temp)>=Math.abs(S.tint)?(S.temp<0?'去黃':'去藍'):(S.tint<0?'去洋紅':'去綠'));
+  if(Math.abs(S.skin)>=8) a.push('膚色');
+  if(an.look==='jp'){   /* 日系：bright／black／white 是亮度分布中間／最暗／最亮變了多少（×100），sat 是彩度變了幾 % */
+    a.length=0;
+    if(Math.abs(S.bright)>=3) a.push(S.bright>0?'調亮':'調暗');
+    if(S.black>=3) a.push('黑色變霧');
+    if(S.sat<=-8) a.push('顏色變淡'); else if(S.sat>=8) a.push('補鮮豔');
+    if(Math.abs(S.temp)>=6||Math.abs(S.tint)>=5) a.push(Math.abs(S.temp)>=Math.abs(S.tint)?(S.temp<0?'去黃':'去藍'):(S.tint<0?'去洋紅':'去綠'));
+    if((S.cg||[]).some(c=>c[1]>=6)) a.push('底片色調');
+  } else if(an.clip>0.01) a.push('救亮部');
+  return a.length?'AI 依這張照片：'+a.join('、'):'AI：這張本來就很接近，只套色調';
 }
 
 /* ═══ LUT 包：同網域 luts.zip，存在 IndexedDB（兩個版本共用同一份快取） ═══ */

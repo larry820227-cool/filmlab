@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
 <script src="jszip.min.js"></script>
-<script src="engine.js?v=72"></script>
+<script src="engine.js?v=73"></script>
 <script src="lens.js?v=14"></script>
 <style>
   :root{
@@ -626,7 +626,7 @@
 
 <header>
   <div class="brand-chip">FILM LAB</div>
-  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v8.8</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
+  <h1>富士底片感暗房 <span style="font-family:var(--mono);font-size:11px;color:var(--ink-dim)">v8.9</span> <button id="gpuBadge" class="gpu-badge">CPU</button></h1>
   <div class="sub">LOCAL · FRAMES · GALLERY</div>
 </header>
 
@@ -923,7 +923,7 @@
 
 <script>
 /* ════════════════════════════════════════
-   FILM LAB v8.8 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
+   FILM LAB v8.9 手機版（調色引擎在 engine.js，與電腦版 /pro/ 共用）
    新增：日期戳章(7段顯示) / 漏光(種子隨機) /
    底片&拍立得邊框 / 裁切旋轉 / 對比滑桿 / 濾鏡總覽牆
 ════════════════════════════════════════ */
@@ -1425,7 +1425,7 @@ function selectPhoto(i){
 }
 
 /* ═══ v8.8 AI 富士調色 ═══
-   點「日系富士／富士直出」→ 找臉（跟鏡頭同一個小模型，1.5MB）→ engine.js 的 fujiAnalyze 看曝光／白平衡／亮暗 → fujiApply 套色調
+   點「日系富士／富士直出」→ 找臉（跟鏡頭同一個小模型，1.5MB）→ engine.js 的 fujiAnalyze 取樣這張照片 → fujiApply 試算幾輪、把參數調到這種色調的目標
    每次點都重新看這張照片（裁切後的畫面）；套完照樣可以自己調，不喜歡按上一步 */
 let _aiBusy=null;
 async function _aiFaces(p){
@@ -1453,6 +1453,7 @@ async function runFujiAI(look){
     const an=fujiAnalyze(previewOriginal,faces);
     p._aiLog=an;
     if(!fujiApply(p.settings,look,an)) return;
+    delete an.small; delete an.skin; delete an.neu; delete an.hist;   /* 試算用的小圖用完就丟 */
     loadSettingsToPanel(p.settings);
     queueRender(); updateStripBadges(); updateTopBar();
     flToast(fujiNote(an));

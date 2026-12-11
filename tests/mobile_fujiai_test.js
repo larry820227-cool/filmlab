@@ -1,4 +1,4 @@
-/* v8.8 AI 富士調色（手機版濾鏡列的「日系富士」「富士直出」）
+/* v8.8 AI 富士調色（手機版濾鏡列的「日系富士」「富士直出」）；v8.9 日系改成往擁有者那 17 張日系照片的共同樣子靠
    - 引擎：色彩效果／藍色色彩效果只動很飽和的顏色（灰、膚色不動）；富士直出重算（opts.rr）選 PROVIA 時灰階不變
    - AI 看照片：太暗會補曝光、爆白會救亮部、偏藍會往暖修（只修一部分）
    - 手指點卡片：設定、卡片亮法、上方名稱、提示字、上一步／下一步、點一般濾鏡會離開 AI、調色分頁的兩個新轉盤
@@ -57,16 +57,29 @@ const ok = (c, m) => { console.log((c ? '✔ ' : '✘ ') + m); if (!c) fails++; 
     const mid = id => id.data[16 * 4];
     /* AI 看照片 */
     const solid = (w, h, f) => { const id = new ImageData(w, h); for (let i = 0; i < w * h; i++) id.data.set([...f(i % w, (i / w) | 0), 255], i * 4); return id; };
-    const dark = fujiAnalyze(solid(300, 200, (x) => [25 + x / 30, 22 + x / 30, 20 + x / 30]), []);
-    const bright = fujiAnalyze(solid(300, 200, (x) => x < 60 ? [255, 255, 255] : [150, 140, 130]), []);
-    const blue = fujiAnalyze(solid(300, 200, (x) => [110 + x / 10, 128 + x / 10, 160 + x / 10]), []);
-    const normal = fujiAnalyze(solid(300, 200, (x, y) => [((x * 7 + y * 3) % 160) + 50, ((x * 3 + y * 5) % 150) + 55, ((x * 5 + y * 7) % 140) + 50]), []);
+    /* 一張「場景」（灰牆、天空、草、紅磚、暗處）→ 做出太暗／太亮／偏黃／偏藍／灰平幾個版本 */
+    const scene = (x, y) => { const r = y < 50 ? [150, 175, 215] : x < 100 ? [200, 198, 195] : x < 170 ? [90, 130, 60] : x < 240 ? [170, 80, 60] : [40, 38, 36];
+      const t = 0.75 + 0.5 * ((x * 13 + y * 7) % 50) / 50; return r.map(v => v * t); };
+    const toL = v => Math.pow(v / 255, 2.2), toS = l => 255 * Math.pow(Math.min(1, Math.max(0, l)), 1 / 2.2);
+    const vari = { orig: [1, 1, 1, 0], dark: [0.3, 0.3, 0.3, 0], bright: [2, 2, 2, 0], warm: [1.25, 1, 0.65, 0], cool: [0.8, 0.95, 1.3, 0], flat: [1, 1, 1, 0.4] };
+    const res = {};
+    for (const [k, [mr, mg, mb, fl]] of Object.entries(vari)) {
+      const img = solid(300, 200, (x, y) => scene(x, y).map((v, i) => { const o = toS(toL(v) * [mr, mg, mb][i]); return o * (1 - fl) + 150 * fl; }));
+      res[k] = {};
+      for (const look of ['jp', 'sooc']) { const an = fujiAnalyze(img, []), st = makeSettings('none'); fujiApply(st, look, an);
+        res[k][look] = { set: an.set, before: an.before, after: an.after, evals: an.evals, note: fujiNote(an) }; }
+    }
+    /* 粉紅背景（找不到真的灰白）→ 不該把粉紅當偏色整個修掉 */
+    const pinkImg = solid(300, 200, (x, y) => { const t = 0.9 + 0.2 * ((x * 7 + y * 3) % 20) / 20; return (x > 120 && x < 180 && y > 40) ? [220 * t, 190 * t, 180 * t] : [235 * t, 170 * t, 175 * t]; });
+    const pink = fujiAnalyze(pinkImg, []), pinkJ = fujiAnalyze(pinkImg, []);
+    { const st = makeSettings('none'); fujiApply(st, 'sooc', pink); } { const st = makeSettings('none'); fujiApply(st, 'jp', pinkJ); }
+    const bright = res.bright.sooc;
     return {
       neutral0: gradeGlobalNeutral(g0), neutral1: gradeGlobalNeutral(g1), grayMax: diff(ga, gb), skinMax: diff(sa, sb),
       vividDarker: dv.map(v => +v.toFixed(3)), skyDarker: dk.map(v => +v.toFixed(3)), fxbOnRed: diff(ra, rb),
       provRR: diff(ramp, a1), provOld: diff(ramp, a0), mid: [mid(ramp), mid(a1), mid(a0)],
-      dark, bright, blue, normal,
-      code: (() => { const st = makeSettings('none'); fujiApply(st, 'sooc', normal); const c = settingsToCode(st); const s2 = makeSettings('none'); applyCodeToSettings(s2, c);
+      res, bright, pink: { set: pink.set, before: pink.before, after: pink.after }, pinkJ: { before: pinkJ.before, after: pinkJ.after },
+      code: (() => { const st = makeSettings('none'); fujiApply(st, 'sooc', fujiAnalyze(solid(300, 200, scene), [])); const c = settingsToCode(st); const s2 = makeSettings('none'); applyCodeToSettings(s2, c);
         return { rr: s2.opts.rr, cce: s2.grade.cce, fxb: s2.grade.fxb, film: s2.filmId === st.filmId }; })(),
     };
   });
@@ -75,10 +88,28 @@ const ok = (c, m) => { console.log((c ? '✔ ' : '✘ ') + m); if (!c) fails++; 
   ok(eng.vividDarker.every(v => v > 0.015), `色彩效果：很飽和的紅綠黃變深（亮度少 ${eng.vividDarker.join(' / ')}）`);
   ok(eng.skyDarker.every(v => v > 0.01) && eng.fxbOnRed <= 2, `藍色效果：藍天變深（${eng.skyDarker.join(' / ')}）、紅色不動（差 ${eng.fxbOnRed}）`);
   ok(eng.provRR <= 4, `富士直出重算：灰階進 PROVIA 幾乎原樣（最多差 ${eng.provRR}；中灰 ${eng.mid[0]}→${eng.mid[1]}，舊做法 ${eng.mid[2]}、最多差 ${eng.provOld}）`);
-  ok(eng.dark.ev > 0.3, `太暗的照片會補曝光（+${eng.dark.ev} 級）`);
-  ok(eng.bright.hi < 0, `大片爆白會救亮部（亮部 ${eng.bright.hi}）`);
-  ok(eng.blue.qT > 1.03, `偏藍的照片白平衡往暖修（紅藍比例 ×${eng.blue.qT.toFixed(3)}）`);
-  ok(eng.normal.ev === 0 && eng.normal.hi === 0, '正常的照片曝光、亮部不動');
+  /* 每張照片依自己的問題調：同一個場景的幾個壞版本，AI 調完要比調之前更接近彼此 */
+  for (const look of ['jp', 'sooc']) {
+    const R = k => eng.res[k][look], f = x => x.toFixed(3);
+    ok(R('dark').set.bright > 20 && R('bright').set.bright < R('orig').set.bright, `${look}：太暗的調亮（${R('dark').set.bright}）、太亮的調暗（${R('bright').set.bright}）`);
+    /* 色溫的絕對值看濾鏡本身偏冷偏暖（CLASSIC CHROME 偏冷，兩張都要往暖補）→ 比兩張的差 */
+    ok(R('warm').set.temp < R('cool').set.temp - 10, `${look}：偏黃的比偏藍的往藍修得多（色溫 ${R('warm').set.temp} vs ${R('cool').set.temp}）`);
+    if (look === 'jp') ok(R('flat').after.q[0] < R('flat').before.q[0] - 0.05, `jp：灰平的照片把黑加深（最暗 2% ${f(R('flat').before.q[0])} → ${f(R('flat').after.q[0])}）`);
+    else ok(R('flat').set.black < -15, `${look}：灰平的照片把黑加深（黑色 ${R('flat').set.black}）`);
+    const spread = w => { const m = ['orig', 'dark', 'bright', 'flat'].map(k => R(k)[w].mid); return Math.max(...m) - Math.min(...m); };
+    const castSp = w => Math.hypot(R('warm')[w].b - R('cool')[w].b, R('warm')[w].a - R('cool')[w].a);
+    ok(spread('after') < spread('before') * 0.6, `${look}：亮暗不同的幾張，中間亮度差距 ${f(spread('before'))} → ${f(spread('after'))}`);
+    ok(castSp('after') < castSp('before') * 0.6, `${look}：偏黃、偏藍兩張，灰白處色偏差距 ${f(castSp('before'))} → ${f(castSp('after'))}`);
+    ok(Object.values(eng.res).every(r => r[look].evals <= 45), `${look}：試算次數 ${Object.values(eng.res).map(r => r[look].evals).join('／')}（≤45）`);
+    ok(/^AI /.test(R('dark').note) && /調亮/.test(R('dark').note), `${look}：提示字說得出調了什麼（${R('dark').note}）`);
+  }
+  ok(eng.bright.set.hi < 0, `富士直出：大片爆白會救亮部（亮部 ${eng.bright.set.hi}）`);
+  { const J = k => eng.res[k].jp.after.q;   /* 日系的標準：黑是霧的（最暗 2% 在 0.28 左右）、亮部不壓灰 */
+    ok(['orig', 'dark', 'bright', 'warm', 'cool'].every(k => J(k)[0] >= 0.15), `日系：黑是霧的、不是死黑（最暗 2%：${['orig', 'dark', 'bright', 'warm', 'cool'].map(k => J(k)[0].toFixed(2)).join('／')}）`);
+    ok(J('bright')[6] >= 0.9 && J('orig')[6] >= 0.85, `日系：亮部不壓成灰（最亮 2%：原本那張 ${J('orig')[6].toFixed(2)}、太亮那張 ${J('bright')[6].toFixed(2)}）`); }
+  ok(eng.pink.after.a > eng.pink.before.a * 0.45, `富士直出：粉紅背景（沒有灰白）不會被當偏色整個修掉（洋紅 ${eng.pink.before.a.toFixed(3)} → ${eng.pink.after.a.toFixed(3)}）`);
+  /* 日系本來就會把很鮮豔的照片降淡（這張平均彩度是標準的 2.5 倍），只確認還是粉紅的 */
+  ok(eng.pinkJ.after.a > 0.005, `日系：粉紅背景變淡但還看得出粉紅（洋紅 ${eng.pinkJ.before.a.toFixed(3)} → ${eng.pinkJ.after.a.toFixed(3)}，>0.005）`);
   ok(eng.code.rr === 1 && eng.code.cce === 100 && eng.code.fxb === 100 && eng.code.film, '設定碼：富士直出的重算、色彩效果帶得過去');
 
   /* ── 2 照片 ── */
@@ -113,7 +144,7 @@ const ok = (c, m) => { console.log((c ? '✔ ' : '✘ ') + m); if (!c) fails++; 
   ok(s.top === '日系富士' && s.active.join() === 'jp', `上方名稱「${s.top}」、只有日系富士那張亮（${s.active.join()}）`);
   ok(/^AI/.test(s.toast), `提示字：「${s.toast}」`);
   const pJ = await pix(); ok(meanDiff(p0, pJ) > 3, `預覽有變（平均差 ${meanDiff(p0, pJ).toFixed(1)}）`);
-  if (IMG) ok(await page.evaluate(() => cur()._aiLog.base === '皮膚'), `真照片：用臉上膚色定曝光（${JSON.stringify(await page.evaluate(() => cur()._aiLog))}）`);
+  if (IMG) ok(await page.evaluate(() => cur()._aiLog.after.skinL !== undefined), `真照片：亮度看臉上的膚色（${JSON.stringify(await page.evaluate(() => { const a = cur()._aiLog; return { set: a.set, faces: a.faces, skinL: [a.before.skinL, a.after.skinL] }; }))}）`);
   await page.screenshot({ path: path.join(SHOTS, 'ai_jp.png') });
 
   await tap('.film[data-ai="sooc"]');
